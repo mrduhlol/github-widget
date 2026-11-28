@@ -1,0 +1,34 @@
+name: Android pull requests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+      - name: Run unit tests and build the debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Upload widget renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widget-renders
+          path: app/build/widget-renders/*.png
+          if-no-files-found: ignore
