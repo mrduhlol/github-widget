@@ -344,7 +344,7 @@ fun ToggleRow(
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 uncheckedTrackColor = AppTheme.colors.raised,
-                uncheckedBorderColor = AppTheme.colors.hairline,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
             ),
         )
     }
