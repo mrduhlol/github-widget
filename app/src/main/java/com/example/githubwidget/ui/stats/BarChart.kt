@@ -67,52 +67,51 @@ internal fun BarChart(
                 Modifier.width(chartWidth)
                     .clearAndSetSemantics { contentDescription = description },
             ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            values.forEachIndexed { i, v ->
-                val isTop = i == highlight
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(labelHeight), contentAlignment = Alignment.BottomCenter) {
-                        if (isTop) {
-                            Text(
-                                numbers.format(v),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppTheme.colors.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.wrapContentWidth(unbounded = true),
-                            )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    values.forEachIndexed { i, v ->
+                        val isTop = i == highlight
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.height(labelHeight), contentAlignment = Alignment.BottomCenter) {
+                                if (isTop) {
+                                    Text(
+                                        numbers.format(v),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppTheme.colors.textPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.fillMaxWidth().height(barAreaHeight), contentAlignment = Alignment.BottomCenter) {
+                                val h = maxOf(4.dp, barAreaHeight * (v.toFloat() / max) * grow.value)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(h)
+                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                        .background(if (isTop) accent else muted),
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(barAreaHeight), contentAlignment = Alignment.BottomCenter) {
-                        val h = maxOf(4.dp, barAreaHeight * (v.toFloat() / max) * grow.value)
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(h)
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                .background(if (isTop) accent else muted),
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    labels.forEachIndexed { i, label ->
+                        Text(
+                            label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
+                            fontWeight = if (i == highlight) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (i == highlight) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            labels.forEachIndexed { i, label ->
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
-                    fontWeight = if (i == highlight) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (i == highlight) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
             }
         }
     }
