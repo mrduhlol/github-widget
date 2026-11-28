@@ -91,7 +91,8 @@ internal object ReviewCardPainter {
             val header = pad + 12f
             val badge = "$total to review"
             val badgeWidth = minOf(interior * .44f, 88f)
-            line("Up next", pad, header, interior - badgeWidth - 5f, 13f, bold = true)
+            val heading = if (inbox?.failed == true) "Last check" else "Up next"
+            line(heading, pad, header, interior - badgeWidth - 5f, 13f, bold = true)
             line(badge, right - badgeWidth, header, badgeWidth, 11f, alignRight = true)
 
             val compact = height < 125f
