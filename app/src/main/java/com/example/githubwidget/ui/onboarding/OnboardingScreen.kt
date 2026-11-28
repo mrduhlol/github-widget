@@ -526,7 +526,7 @@ private fun UsernameStep(name: String, onNameChange: (String) -> Unit, onFound: 
                     disabledContainerColor = AppTheme.colors.card,
                     errorContainerColor = AppTheme.colors.card,
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = AppTheme.colors.hairline,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     disabledBorderColor = AppTheme.colors.hairline,
                     errorBorderColor = AppTheme.colors.danger,
                     disabledTextColor = AppTheme.colors.textSecondary,
