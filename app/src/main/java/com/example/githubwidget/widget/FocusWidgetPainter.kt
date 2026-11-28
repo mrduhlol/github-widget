@@ -278,7 +278,7 @@ internal object FocusWidgetPainter {
                 val half = min(column * .28f, dp(9f))
                 val center = x + column / 2
                 val count = days.getOrNull(index)
-                val textColor = if (index == days.lastIndex) colors.accent else colors.textSecondary
+                val textColor = if (index == days.lastIndex) colors.textPrimary else colors.textSecondary
                 line(count?.let(nf::format) ?: "–", x, barTop - dp(3f), column, captionSize, textColor, center = true)
                 p.color = colors.levels[0]
                 c.drawRoundRect(center - half, barTop, center + half, barBottom, dp(2f), dp(2f), p)
