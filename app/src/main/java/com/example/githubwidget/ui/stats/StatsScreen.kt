@@ -516,7 +516,7 @@ private fun WeekdayCard(stats: Stats, weekStartsMonday: Boolean) {
 private fun MonthsCard(stats: Stats) {
     val values = stats.months.map { it.second }
     val labels = stats.months.map { (ym, _) ->
-        ym.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()).trimEnd('.').take(3)
+        ym.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()).trimEnd('.')
     }
     val best = values.indices.maxByOrNull { values[it] }?.takeIf { values[it] > 0 }
     SectionCard(title = "Months") {
