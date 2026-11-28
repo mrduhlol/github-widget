@@ -341,9 +341,9 @@ object WidgetRenderer {
             }
             val bottom = if (footer) area.bottom - footerH - gap * 0.8f else area.bottom
             val gridArea = RectF(area.left, top, area.right, bottom)
-            val grid = graph(gridArea, data, roomForMonths(gridArea.height()))
+            graph(gridArea, data, roomForMonths(gridArea.height()))
             if (footer) {
-                drawFooter(RectF(grid.left, area.bottom - footerH, grid.right, area.bottom), stats)
+                drawFooter(RectF(area.left, area.bottom - footerH, area.right, area.bottom), stats)
             }
         }
 
