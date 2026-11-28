@@ -46,6 +46,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -90,7 +92,12 @@ fun ScreenHeader(
             val lead = title.substringBefore(' ', missingDelimiterValue = "")
             val rest = title.substringAfter(' ', missingDelimiterValue = "")
             if (rest.isEmpty()) {
-                Text(title, style = MaterialTheme.typography.headlineMedium, color = AppTheme.colors.textPrimary)
+                Text(
+                    title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = AppTheme.colors.textPrimary,
+                )
             } else {
                 Text(
                     buildAnnotatedString {
@@ -107,6 +114,7 @@ fun ScreenHeader(
                             ),
                         ) { append(rest) }
                     },
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
                 )
             }
@@ -153,7 +161,7 @@ fun SectionCard(
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
-        modifier = modifier,
+        modifier = modifier.semantics { heading() },
         style = MaterialTheme.typography.labelSmall,
         color = AppTheme.colors.textTertiary,
     )
