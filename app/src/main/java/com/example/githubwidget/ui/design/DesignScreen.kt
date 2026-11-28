@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -556,9 +557,6 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                     preview == PreviewSize.PORTRAIT || preview == PreviewSize.LARGE
                 }
                 val previewHeight = if (sectionHasTallPreview) 120.dp else 84.dp
-                val thumbnailModifier = Modifier.height(previewHeight - 16.dp)
-                    .aspectRatio(size.widthDp / size.heightDp, matchHeightConstraintsFirst = true)
-                    .clip(shape)
                 Column(
                     Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button) { onOpen(layout, size) },
                 ) {
@@ -567,25 +565,27 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                         layout = layout,
                         weeklyGoal = if (example != null) SampleData.WEEKLY_GOAL_THUMBNAIL_TARGET else design.weeklyGoal,
                     )
-                    Box(
+                    BoxWithConstraints(
                         Modifier.fillMaxWidth().height(previewHeight)
                             .clip(shape).background(AppTheme.colors.card)
                             .border(1.dp, AppTheme.colors.hairline, shape).padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val aspect = size.widthDp / size.heightDp
+                        val previewWidth = minOf(maxWidth, maxHeight * aspect, size.widthDp.dp)
                         WidgetPreview(
-                        previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
-                        modifier = thumbnailModifier,
-                        inbox = when {
-                            layout.hasReviewColors -> ReviewCardPainter.example
-                            layout.isReviewWidget -> inbox?.takeIf { it.username == username } ?: cachedInbox
-                            else -> null
-                        },
-                        contentDescription = when {
-                            layout.hasReviewColors -> "Example pull requests"
-                            example != null -> "Example week"
-                            else -> null
-                        },
+                            previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
+                            modifier = Modifier.width(previewWidth).aspectRatio(aspect).clip(shape),
+                            inbox = when {
+                                layout.hasReviewColors -> ReviewCardPainter.example
+                                layout.isReviewWidget -> inbox?.takeIf { it.username == username } ?: cachedInbox
+                                else -> null
+                            },
+                            contentDescription = when {
+                                layout.hasReviewColors -> "Example pull requests"
+                                example != null -> "Example week"
+                                else -> null
+                            },
                             weeklyGoalPreviewDate = example?.contributions?.days?.lastOrNull()?.date,
                         )
                     }
