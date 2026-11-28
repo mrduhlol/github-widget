@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,9 +57,18 @@ internal fun BarChart(
     val grow = remember(values) { Animatable(0f) }
     LaunchedEffect(values) { grow.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
 
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val labelHeight = 22.dp * fontScale
-    val slotWidth = 26.dp * fontScale
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val axisStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp)
+    val valueStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    val highlightedValue = highlight?.let { values.getOrNull(it) }?.let { numbers.format(it) }.orEmpty()
+    val valueSize = measurer.measure(highlightedValue.ifEmpty { "0" }, valueStyle, maxLines = 1).size
+    val axisWidth = labels.mapIndexed { index, label ->
+        val weight = if (index == highlight) FontWeight.SemiBold else FontWeight.Medium
+        measurer.measure(label, axisStyle.copy(fontWeight = weight), maxLines = 1).size.width
+    }.maxOrNull() ?: 0
+    val labelHeight = with(density) { valueSize.height.toDp() }
+    val slotWidth = maxOf(20.dp, with(density) { maxOf(axisWidth, valueSize.width).toDp() })
     val minimumWidth = slotWidth * values.size + spacing * (values.size - 1).coerceAtLeast(0)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val chartWidth = maxOf(maxWidth, minimumWidth)
@@ -74,9 +84,8 @@ internal fun BarChart(
                             Box(Modifier.height(labelHeight), contentAlignment = Alignment.BottomCenter) {
                                 if (isTop) {
                                     Text(
-                                        numbers.format(v),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
+                                        highlightedValue,
+                                        style = valueStyle,
                                         color = AppTheme.colors.textPrimary,
                                         maxLines = 1,
                                         softWrap = false,
@@ -103,7 +112,7 @@ internal fun BarChart(
                         Text(
                             label,
                             modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
+                            style = axisStyle,
                             fontWeight = if (i == highlight) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (i == highlight) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
                             textAlign = TextAlign.Center,
