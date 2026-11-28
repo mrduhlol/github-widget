@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -604,10 +606,15 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
 @Composable
 private fun EmptyState(loading: Boolean, failure: String?) {
     Box(
-        Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
+        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 360.dp)) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.widthIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 24.dp),
+        ) {
             if (loading) {
                 CircularProgressIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
                 Spacer(Modifier.height(20.dp))
