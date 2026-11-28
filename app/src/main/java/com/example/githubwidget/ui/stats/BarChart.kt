@@ -4,14 +4,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +56,22 @@ internal fun BarChart(
     val grow = remember(values) { Animatable(0f) }
     LaunchedEffect(values) { grow.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
 
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val labelHeight = 22.dp * fontScale
+    val slotWidth = 26.dp * fontScale
+    val minimumWidth = slotWidth * values.size + spacing * (values.size - 1).coerceAtLeast(0)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val chartWidth = maxOf(maxWidth, minimumWidth)
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Column(
+                Modifier.width(chartWidth)
+                    .clearAndSetSemantics { contentDescription = description },
+            ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             values.forEachIndexed { i, v ->
                 val isTop = i == highlight
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(22.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.height(labelHeight), contentAlignment = Alignment.BottomCenter) {
                         if (isTop) {
                             Text(
                                 numbers.format(v),
@@ -89,7 +103,7 @@ internal fun BarChart(
             labels.forEachIndexed { i, label ->
                 Text(
                     label,
-                    modifier = Modifier.weight(1f).wrapContentWidth(unbounded = true),
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
                     fontWeight = if (i == highlight) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (i == highlight) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
@@ -97,6 +111,8 @@ internal fun BarChart(
                     maxLines = 1,
                     softWrap = false,
                 )
+            }
+        }
             }
         }
     }
