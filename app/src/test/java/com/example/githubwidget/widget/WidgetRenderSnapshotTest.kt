@@ -92,6 +92,20 @@ class WidgetRenderSnapshotTest {
     }
 
     @Test
+    fun automaticRangeHonorsItsCellSizeLimit() {
+        val bitmap = Bitmap.createBitmap(100, 160, Bitmap.Config.ARGB_8888)
+        val area = RectF(0f, 0f, 100f, 160f)
+        val cellLimit = 13f
+        val grid = GraphPainter.draw(
+            Canvas(bitmap), area, listOf(Day(LocalDate.of(2026, 11, 8), 1, 1)),
+            GraphPainter.Spec(IntArray(5) { Color.GREEN }, 0f, false, null, cellLimit),
+        )
+        assertEquals(cellLimit, GraphPainter.cellForHeight(grid.height()), 0.001f)
+        assertEquals(area.centerX(), grid.centerX(), 0.001f)
+        assertEquals(area.centerY(), grid.centerY(), 0.001f)
+    }
+
+    @Test
     fun replayStaggersCellPopsAndKeepsFutureDaysEmpty() {
         val first = LocalDate.of(2026, 11, 8)
         val days = listOf(Day(first, 1, 1), Day(first.plusDays(7), 2, 2), Day(first.plusDays(9), 3, 3))
