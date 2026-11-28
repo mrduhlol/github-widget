@@ -67,8 +67,7 @@ object GraphPainter {
         } else {
             cell = minOf(cell, spec.maxCellPx)
             weeks = weeksForWidth(area.width(), cell)
-            // Stretch slightly so the grid fills the width edge to edge.
-            cell = minOf(cellForHeight(gridH), area.width() / (weeks + (weeks - 1) * GAP))
+            cell = minOf(cell, area.width() / (weeks + (weeks - 1) * GAP))
         }
         val gap = cell * GAP
         val gridW = weeks * cell + (weeks - 1) * gap
@@ -99,7 +98,7 @@ object GraphPainter {
                     if (prevMonth != -1 || colStart.dayOfMonth <= 7) {
                         val label = colStart.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
                         val w = p.measureText(label)
-                        if (x > lastLabelEnd + cell && x + w <= left + gridW + cell) {
+                        if (x > lastLabelEnd + cell && x + w <= area.right) {
                             canvas.drawText(label, x, top + labelH * 0.66f, p)
                             lastLabelEnd = x + w
                         }
