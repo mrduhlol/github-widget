@@ -6,12 +6,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!-- Match the host-sized review-row overlay when launcher bounds differ from reported sizes. -->
     <ImageView
         android:id="@+id/widget_image_light"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/widget_label"
-        android:scaleType="fitCenter"
+        android:scaleType="fitXY"
         android:visibility="visible" />
 
     <ImageView
@@ -19,7 +20,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/widget_label"
-        android:scaleType="fitCenter"
+        android:scaleType="fitXY"
         android:visibility="gone" />
 
     <LinearLayout
