@@ -552,8 +552,13 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
             gridItems(widgets, key = { (layout, size) -> "${layout.name}-${size.name}" }) { (layout, size) ->
                 val portrait = size == PreviewSize.PORTRAIT
                 val shape = MaterialTheme.shapes.medium
-                val thumbnailModifier = Modifier.widthIn(max = size.widthDp.dp).fillMaxWidth()
-                    .aspectRatio(size.widthDp / size.heightDp).clip(shape)
+                val sectionHasTallPreview = widgets.any { (_, preview) ->
+                    preview == PreviewSize.PORTRAIT || preview == PreviewSize.LARGE
+                }
+                val previewHeight = if (sectionHasTallPreview) 120.dp else 84.dp
+                val thumbnailModifier = Modifier.height(previewHeight - 16.dp)
+                    .aspectRatio(size.widthDp / size.heightDp, matchHeightConstraintsFirst = true)
+                    .clip(shape)
                 Column(
                     Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button) { onOpen(layout, size) },
                 ) {
@@ -562,7 +567,13 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                         layout = layout,
                         weeklyGoal = if (example != null) SampleData.WEEKLY_GOAL_THUMBNAIL_TARGET else design.weeklyGoal,
                     )
-                    WidgetPreview(
+                    Box(
+                        Modifier.fillMaxWidth().height(previewHeight)
+                            .clip(shape).background(AppTheme.colors.card)
+                            .border(1.dp, AppTheme.colors.hairline, shape).padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WidgetPreview(
                         previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
                         modifier = thumbnailModifier,
                         inbox = when {
@@ -575,8 +586,9 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                             example != null -> "Example week"
                             else -> null
                         },
-                        weeklyGoalPreviewDate = example?.contributions?.days?.lastOrNull()?.date,
-                    )
+                            weeklyGoalPreviewDate = example?.contributions?.days?.lastOrNull()?.date,
+                        )
+                    }
                     Text(
                         if (portrait) "Portrait profile" else layout.label,
                         style = MaterialTheme.typography.titleMedium,
