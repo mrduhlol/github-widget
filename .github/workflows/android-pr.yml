@@ -1,6 +1,8 @@
 name: Android pull requests
 
 on:
+  push:
+    branches: [codex/android-widget-verification]
   pull_request:
     branches: [main]
 
