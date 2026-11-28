@@ -187,8 +187,10 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                         name = name,
                         onNameChange = { name = it },
                         onFound = {
-                            lookup = it
-                            step = Step.CONFIRM
+                            if (step == Step.USERNAME) {
+                                lookup = it
+                                step = Step.CONFIRM
+                            }
                         },
                     )
                     Step.CONFIRM -> lookup?.let {
