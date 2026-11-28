@@ -98,7 +98,7 @@ private fun scheme(x: ExtraColors): ColorScheme {
         surfaceContainer = x.card,
         surfaceContainerHigh = x.card,
         surfaceContainerHighest = x.raised,
-        outline = x.hairline,
+        outline = if (x.isDark) Color(0xFF68756E) else Color(0xFF808B82),
         outlineVariant = x.hairline,
         error = x.danger,
         inverseSurface = x.textPrimary,
