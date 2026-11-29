@@ -3,6 +3,8 @@ package com.example.githubwidget.data
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -11,6 +13,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,9 +24,19 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AccountRefreshTest {
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        try {
+            WorkManager.getInstance(context)
+        } catch (_: IllegalStateException) {
+            WorkManager.initialize(context, Configuration.Builder().build())
+        }
+        Repository.init(context)
+    }
+
     @Test
     fun refreshCannotRestoreAnEarlierSessionForTheSameLogin() = runBlocking<Unit> {
-        Repository.init(ApplicationProvider.getApplicationContext<Context>())
         val original = Contributions("octocat", 0, emptyList())
         val replacement = UserData(original.copy(totalLastYear = 2), null, 2L)
         val staleAvatar = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -63,7 +76,6 @@ class AccountRefreshTest {
 
     @Test
     fun cancelledRefreshClearsLoadingState() {
-        Repository.init(ApplicationProvider.getApplicationContext<Context>())
         val calendar = Contributions("octocat", 0, emptyList())
         Repository.signIn(Lookup(UserData(calendar, null, 1L), null))
         try {
