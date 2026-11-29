@@ -3,6 +3,7 @@ package com.example.githubwidget.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 
 /** Everything the Stats screen and the widget show, computed offline from the day list. */
 data class Stats(
@@ -31,9 +32,8 @@ data class Stats(
         get() = if (activeDays == 0) 0.0 else total.toDouble() / activeDays
 
     companion object {
-        fun from(c: Contributions): Stats {
-            val days = c.days
-            val today = days.lastOrNull()?.date ?: LocalDate.now()
+        fun from(c: Contributions, today: LocalDate = LocalDate.now(ZoneOffset.UTC)): Stats {
+            val days = c.days.filter { !it.date.isAfter(today) }
 
             var longest = 0
             var run = 0
@@ -41,7 +41,10 @@ data class Stats(
             var best: Day? = null
             val weekdays = IntArray(7)
             val monthTotals = HashMap<YearMonth, Int>()
+            var previousDate: LocalDate? = null
             for (d in days) {
+                if (previousDate?.plusDays(1) != d.date) run = 0
+                previousDate = d.date
                 if (d.count > 0) {
                     run++
                     active++
@@ -58,9 +61,12 @@ data class Stats(
             // A quiet "today" doesn't break yesterday's streak — the day isn't over yet.
             var current = 0
             var i = days.lastIndex
-            if (i >= 0 && days[i].count == 0) i--
-            while (i >= 0 && days[i].count > 0) {
+            val todayCount = days.lastOrNull()?.takeIf { it.date == today }?.count ?: 0
+            if (i >= 0 && days[i].date == today && todayCount == 0) i--
+            var expected = if (todayCount > 0) today else today.minusDays(1)
+            while (i >= 0 && days[i].date == expected && days[i].count > 0) {
                 current++
+                expected = expected.minusDays(1)
                 i--
             }
 
@@ -76,7 +82,7 @@ data class Stats(
 
             return Stats(
                 total = c.totalLastYear,
-                today = days.lastOrNull()?.takeIf { it.date == today }?.count ?: 0,
+                today = todayCount,
                 thisWeek = days.filter { !it.date.isBefore(weekStart) }.sumOf { it.count },
                 thisMonth = monthTotals[thisMonth] ?: 0,
                 currentStreak = current,
