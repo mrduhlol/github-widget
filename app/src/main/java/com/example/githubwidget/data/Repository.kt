@@ -62,6 +62,9 @@ object Repository {
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fetchLock = Mutex()
+    private val storageLock = Mutex()
+    private val accountLock = Any()
+    private var accountGeneration = 0L
     private var widgetJob: Job? = null
 
     private val _username = MutableStateFlow("")
@@ -99,7 +102,9 @@ object Repository {
         _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
         _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
         _data.value = readCache()?.takeIf { it.contributions.username.equals(_username.value, true) }
-        _avatar.value = runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
+        _avatar.value = _data.value?.let {
+            runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
+        }
         initialized = true
     }
 
@@ -145,14 +150,16 @@ object Repository {
     /** Saves a confirmed account and updates every widget right away. */
     fun signIn(lookup: Lookup) {
         val login = lookup.data.contributions.username
-        prefs().edit().putString(KEY_USERNAME, login).apply()
-        _username.value = login
-        _data.value = lookup.data
-        _avatar.value = lookup.avatar
-        _refreshState.value = RefreshState.Idle
+        synchronized(accountLock) {
+            accountGeneration++
+            prefs().edit().putString(KEY_USERNAME, login).apply()
+            _username.value = login
+            _data.value = lookup.data
+            _avatar.value = lookup.avatar
+            _refreshState.value = RefreshState.Idle
+        }
         scope.launch {
-            writeCache(lookup.data)
-            writeAvatar(lookup.avatar)
+            persistAccount()
             WidgetUpdater.updateAll(app)
         }
         RefreshWorker.schedule(app, _refreshHours.value)
@@ -161,13 +168,16 @@ object Repository {
 
     /** Forgets the account and its cached data. The design is kept. */
     fun signOut() {
-        prefs().edit().remove(KEY_USERNAME).apply()
-        _username.value = ""
-        _data.value = null
-        _avatar.value = null
+        synchronized(accountLock) {
+            accountGeneration++
+            prefs().edit().remove(KEY_USERNAME).apply()
+            _username.value = ""
+            _data.value = null
+            _avatar.value = null
+            _refreshState.value = RefreshState.Idle
+        }
         scope.launch {
-            File(app.filesDir, CACHE_FILE).delete()
-            File(app.filesDir, AVATAR_FILE).delete()
+            persistAccount()
             WidgetUpdater.updateAll(app)
         }
     }
@@ -189,40 +199,61 @@ object Repository {
      * Downloads fresh data and repaints the widgets. On failure the old data
      * stays on screen and [refreshState] carries a friendly message.
      */
-    suspend fun refresh(): Boolean = fetchLock.withLock {
-        val name = _username.value
-        if (name.isBlank()) return false
-        _refreshState.value = RefreshState.Loading
+    suspend fun refresh(): Boolean = refresh(
+        GitHubApi::fetchContributions, GitHubApi::fetchProfile, { GitHubApi.fetchAvatar(it) },
+    )
+
+    internal suspend fun refresh(
+        fetchContributions: (String) -> Contributions,
+        fetchProfile: (String) -> Profile,
+        fetchAvatar: (String) -> Bitmap?,
+    ): Boolean = fetchLock.withLock {
+        val (name, generation, old) = synchronized(accountLock) {
+            val name = _username.value
+            if (name.isBlank()) return false
+            _refreshState.value = RefreshState.Loading
+            Triple(name, accountGeneration, _data.value)
+        }
         try {
-            val c = withContext(Dispatchers.IO) { GitHubApi.fetchContributions(name) }
-            // Re-fetch the profile at most daily; it rarely changes and is rate limited.
-            val old = _data.value
-            val profileFresh = old?.profile != null && System.currentTimeMillis() - old.profile.fetchedAt < 24 * 3_600_000L
-            val profile = if (profileFresh) old?.profile else withContext(Dispatchers.IO) {
-                runCatching { GitHubApi.fetchProfile(name) }.getOrNull()
-            } ?: old?.profile
-            if (!profileFresh && profile != null) {
-                withContext(Dispatchers.IO) { GitHubApi.fetchAvatar(profile.avatarUrl) }?.let {
-                    _avatar.value = it
-                    writeAvatar(it)
+            val (contributions, profile, avatar) = withContext(Dispatchers.IO) {
+                val oldProfile = old?.profile
+                val profileFresh = oldProfile != null &&
+                    System.currentTimeMillis() - oldProfile.fetchedAt < 24 * 3_600_000L
+                val contributions = fetchContributions(name)
+                val profile = if (profileFresh) oldProfile else try {
+                    fetchProfile(name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    oldProfile
                 }
+                val avatar = if (!profileFresh && profile != null) fetchAvatar(profile.avatarUrl) else null
+                Triple(contributions, profile, avatar)
             }
-            if (_username.value != name) return false // account changed meanwhile
-            val fresh = UserData(c, profile, System.currentTimeMillis())
-            _data.value = fresh
-            writeCache(fresh)
-            _refreshState.value = RefreshState.Idle
+            synchronized(accountLock) {
+                if (accountGeneration != generation) return false
+                _data.value = UserData(contributions, profile, System.currentTimeMillis())
+                if (avatar != null) _avatar.value = avatar
+                _refreshState.value = RefreshState.Idle
+            }
+            persistAccount()
             WidgetUpdater.updateAll(app)
             true
         } catch (e: CancellationException) {
+            synchronized(accountLock) {
+                if (accountGeneration == generation) _refreshState.value = RefreshState.Idle
+            }
             throw e
         } catch (e: Exception) {
-            if (_username.value != name) return false
-            _refreshState.value = RefreshState.Failed(
-                (e as? FetchError)?.message ?: FetchError.Offline.message
-            )
-            if (_data.value == null) WidgetUpdater.updateAll(app)
-            else WidgetUpdater.update(app, WidgetUpdater.streakIds(app))
+            val hasCachedData = synchronized(accountLock) {
+                if (accountGeneration != generation) return false
+                _refreshState.value = RefreshState.Failed(
+                    (e as? FetchError)?.message ?: FetchError.Offline.message
+                )
+                _data.value != null
+            }
+            if (hasCachedData) WidgetUpdater.update(app, WidgetUpdater.streakIds(app))
+            else WidgetUpdater.updateAll(app)
             false
         }
     }
@@ -268,7 +299,25 @@ object Repository {
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun writeCache(d: UserData) {
+    private suspend fun persistAccount() = withContext(Dispatchers.IO) {
+        storageLock.withLock {
+            // Sample after acquiring the storage lock so delayed jobs always save the latest account.
+            val (data, avatar) = synchronized(accountLock) { _data.value to _avatar.value }
+            if (data == null) {
+                writeAvatar(null)
+                File(app.filesDir, CACHE_FILE).delete()
+            } else {
+                // Clear the old image before making another account's cache visible to startup.
+                val cached = readCache()
+                if (!data.contributions.username.equals(cached?.contributions?.username, ignoreCase = true)) {
+                    writeAvatar(null)
+                }
+                if (writeCache(data)) writeAvatar(avatar)
+            }
+        }
+    }
+
+    private fun writeCache(d: UserData): Boolean {
         val days = JSONArray()
         d.contributions.days.forEach {
             days.put(JSONArray().put(it.date.toString()).put(it.count).put(it.level))
@@ -285,11 +334,11 @@ object Repository {
                     it.socialLinks.forEach { link -> put(JSONObject().put("label", link.label).put("url", link.url)) }
                 }))
         }
-        runCatching {
+        return runCatching {
             val tmp = File(app.filesDir, "$CACHE_FILE.tmp")
             tmp.writeText(root.toString())
             tmp.renameTo(File(app.filesDir, CACHE_FILE))
-        }
+        }.getOrDefault(false)
     }
 
     private fun readCache(): UserData? = runCatching {
