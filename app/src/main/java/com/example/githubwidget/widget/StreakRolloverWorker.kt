@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class StreakRolloverWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         Repository.init(applicationContext)
-        val ids = WidgetUpdater.streakIds(applicationContext)
+        val ids = WidgetUpdater.dailyStatsIds(applicationContext)
         if (!Repository.hasUser || ids.isEmpty()) return Result.success()
         WidgetUpdater.update(applicationContext, ids)
         RefreshWorker.runOnce(applicationContext)

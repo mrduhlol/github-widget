@@ -42,6 +42,11 @@ object WidgetUpdater {
 
     fun hasWidgets(context: Context) = widgetIds(context).isNotEmpty()
 
+    internal fun dailyStatsIds(context: Context): IntArray =
+        AppWidgetManager.getInstance(context).let { manager ->
+            manager.getAppWidgetIds(WidgetKind.CONTRIBUTIONS.component(context)) + streakIds(context)
+        }
+
     internal fun streakIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(WidgetKind.STREAK.component(context))
 
@@ -60,11 +65,11 @@ object WidgetUpdater {
         val mgr = AppWidgetManager.getInstance(context)
         // Widgets of the same size look identical, so each bitmap is drawn once per pass.
         val drawn = HashMap<RenderKey, Bitmap>()
-        var hasStreak = false
+        var hasDailyStats = false
         for (id in ids) {
             val info = mgr.getAppWidgetInfo(id) ?: continue
             val kind = WidgetKind.entries.firstOrNull { it.component(context) == info.provider } ?: continue
-            if (kind == WidgetKind.STREAK) hasStreak = true
+            if (kind == WidgetKind.STREAK || kind == WidgetKind.CONTRIBUTIONS) hasDailyStats = true
             runCatching {
                 synchronized(renderLock) {
                     val density = context.resources.displayMetrics.density
@@ -89,7 +94,7 @@ object WidgetUpdater {
                     }.onFailure { fallbackError -> Log.e("GHWidget", "Could not show widget recovery view $id", fallbackError) }
                 }
         }
-        if (hasStreak && Repository.hasUser) StreakRolloverWorker.schedule(context)
+        if (hasDailyStats && Repository.hasUser) StreakRolloverWorker.schedule(context)
     }
 
     internal suspend fun replay(context: Context, id: Int) {
