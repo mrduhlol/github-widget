@@ -65,6 +65,7 @@ object Repository {
     private val storageLock = Mutex()
     private val accountLock = Any()
     private var accountGeneration = 0L
+    private var persistedUsername: String? = null
     private var widgetJob: Job? = null
 
     private val _username = MutableStateFlow("")
@@ -101,7 +102,9 @@ object Repository {
         _design.value = WidgetDesign.fromJson(prefs.getString(KEY_DESIGN, null))
         _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
         _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
-        _data.value = readCache()?.takeIf { it.contributions.username.equals(_username.value, true) }
+        val cached = readCache()
+        persistedUsername = cached?.contributions?.username
+        _data.value = cached?.takeIf { it.contributions.username.equals(_username.value, true) }
         _avatar.value = _data.value?.let {
             runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
         }
@@ -299,20 +302,23 @@ object Repository {
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private suspend fun persistAccount() = withContext(Dispatchers.IO) {
+    private suspend fun persistAccount(): Unit = withContext(Dispatchers.IO) {
         storageLock.withLock {
             // Sample after acquiring the storage lock so delayed jobs always save the latest account.
             val (data, avatar) = synchronized(accountLock) { _data.value to _avatar.value }
             if (data == null) {
                 writeAvatar(null)
                 File(app.filesDir, CACHE_FILE).delete()
+                persistedUsername = null
+                app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE).edit().remove("data_json").apply()
             } else {
                 // Clear the old image before making another account's cache visible to startup.
-                val cached = readCache()
-                if (!data.contributions.username.equals(cached?.contributions?.username, ignoreCase = true)) {
-                    writeAvatar(null)
+                val login = data.contributions.username
+                if (!login.equals(persistedUsername, ignoreCase = true)) writeAvatar(null)
+                if (writeCache(data)) {
+                    persistedUsername = login
+                    writeAvatar(avatar)
                 }
-                if (writeCache(data)) writeAvatar(avatar)
             }
         }
     }
