@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -171,7 +172,15 @@ internal fun YearHeatmap(
                     Modifier
                         .width(gridWidth)
                         .height(gridHeight)
-                        .semantics { contentDescription = "Contribution squares for the last year. Tap a square to see that day." }
+                        .semantics {
+                            contentDescription = "Contribution heatmap for the last year"
+                            if (days.isNotEmpty()) {
+                                onClick(label = "Find date") {
+                                    choosingDate = true
+                                    true
+                                }
+                            }
+                        }
                         .pointerInput(firstWeek, byDate) {
                             detectTapGestures { pos ->
                                 val step = (CELL + GAP).toPx()
@@ -270,7 +279,7 @@ private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
     ) { date ->
         if (date == null) {
             Text(
-                "Tap any square to see that day",
+                "Tap a square or use Find date",
                 style = MaterialTheme.typography.bodyMedium,
                 color = AppTheme.colors.textTertiary,
             )
