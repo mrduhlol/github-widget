@@ -101,8 +101,8 @@ object AppUpdate {
     private fun normalize(v: String) = v.trim().trimStart('v', 'V')
 
     private fun compareVersions(a: String, b: String): Int {
-        val aParts = a.split('.', '-', '+')
-        val bParts = b.split('.', '-', '+')
+        val aParts = a.substringBefore('+').split('.', '-')
+        val bParts = b.substringBefore('+').split('.', '-')
         for (i in 0 until maxOf(aParts.size, bParts.size)) {
             val x = aParts.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
             val y = bParts.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
