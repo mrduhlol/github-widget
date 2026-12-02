@@ -79,8 +79,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
-        paint(context, ids)
-        scheduleRefresh(context, this is ReviewInboxWidgetProvider || this is StreakWidgetProvider)
+        paint(context, ids, refresh = true)
     }
 
     /** Redraw at the new size when the user resizes the widget. */
@@ -93,11 +92,18 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
         WidgetUpdater.forget(context, ids)
     }
 
-    private fun paint(context: Context, ids: IntArray) {
+    private fun paint(context: Context, ids: IntArray, refresh: Boolean = false) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                WidgetUpdater.update(context, ids)
+                try {
+                    if (refresh) {
+                        scheduleRefresh(context, this@ContributionWidgetProvider is ReviewInboxWidgetProvider ||
+                            this@ContributionWidgetProvider is StreakWidgetProvider)
+                    }
+                } finally {
+                    WidgetUpdater.update(context, ids)
+                }
             } finally {
                 pending.finish()
             }
