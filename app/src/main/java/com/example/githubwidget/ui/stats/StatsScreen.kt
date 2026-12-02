@@ -167,7 +167,8 @@ private fun StatsContent(
             item("error") { ErrorBanner(refresh.message) }
         }
         item("hero") { HeroCard(data, avatar, stats, numbersFamily) }
-        item("year") {
+        // The heatmap saves its selected date, dialog visibility, and scroll position.
+        item(key = "year:${data.contributions.username.lowercase(Locale.ROOT)}") {
             SectionCard(title = "Your year") {
                 YearHeatmap(
                     days = data.contributions.days,
