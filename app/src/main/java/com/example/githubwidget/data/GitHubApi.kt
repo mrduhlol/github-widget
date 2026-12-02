@@ -39,13 +39,20 @@ object GitHubApi {
 
     fun fetchContributions(username: String): Contributions {
         val body = get("https://github-contributions-api.jogruber.de/v4/${encode(username)}?y=last", username)
+        return parseContributions(username, body)
+    }
+
+    internal fun parseContributions(
+        username: String,
+        body: String,
+        today: LocalDate = LocalDate.now(ZoneOffset.UTC),
+    ): Contributions {
         val root = JSONObject(body)
         val total = root.optJSONObject("total")?.optInt("lastYear", 0) ?: 0
         val arr = root.optJSONArray("contributions") ?: throw FetchError.Server(200)
-        val today = LocalDate.now(ZoneOffset.UTC)
         val days = ArrayList<Day>(arr.length())
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
+            val o = arr.optJSONObject(i) ?: continue
             val date = runCatching { LocalDate.parse(o.getString("date")) }.getOrNull() ?: continue
             // The contribution calendar uses UTC dates.
             if (date.isAfter(today)) continue
