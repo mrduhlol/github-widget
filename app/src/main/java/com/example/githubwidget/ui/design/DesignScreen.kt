@@ -134,16 +134,16 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
     }
     var profilePanel by rememberSaveable { mutableStateOf("Content") }
     var previewSize by rememberSaveable(layout, initialSize) { mutableStateOf(initialSize) }
-    val widgetKind = WidgetKind.forLayout(layout, previewSize == PreviewSize.PORTRAIT)
+    val widgetKinds = editorWidgetKinds(layout, previewSize)
     fun isPlaced() = android.appwidget.AppWidgetManager.getInstance(context)
-        .getAppWidgetIds(widgetKind.component(context)).isNotEmpty()
-    var hasWidget by remember(widgetKind) { mutableStateOf(isPlaced()) }
+        .let { manager -> widgetKinds.any { manager.getAppWidgetIds(it.component(context)).isNotEmpty() } }
+    var hasWidget by remember(widgetKinds) { mutableStateOf(isPlaced()) }
     var showHelp by remember { mutableStateOf(false) }
     var pickingColor by remember { mutableStateOf(false) }
     val isProfile = layout == WidgetLayout.PROFILE
 
     // Re-check when coming back from the home screen (the user may have just added one).
-    LifecycleResumeEffect(widgetKind) {
+    LifecycleResumeEffect(widgetKinds) {
         hasWidget = isPlaced()
         onPauseOrDispose { }
     }
@@ -363,6 +363,14 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
         )
     }
 }
+
+/** Both profile providers belong to the same editor, regardless of preview orientation. */
+internal fun editorWidgetKinds(layout: WidgetLayout, previewSize: PreviewSize): Set<WidgetKind> =
+    if (layout == WidgetLayout.PROFILE) {
+        setOf(WidgetKind.PROFILE, WidgetKind.PORTRAIT_PROFILE)
+    } else {
+        setOf(WidgetKind.forLayout(layout, previewSize == PreviewSize.PORTRAIT))
+    }
 
 // ------------------------------------------------------------------ add widget
 
