@@ -81,7 +81,7 @@ internal object ReviewInbox {
                 current.value = previous
                 return@withLock
             }
-            current.value = previous.copy(failed = false)
+            current.value = previous
             try {
                 val data = withContext(Dispatchers.IO) { GitHubApi.fetchReviewRequests(username) }
                 if (Repository.username.value != username) return@withLock
