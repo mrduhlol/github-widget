@@ -10,12 +10,16 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,13 +80,13 @@ private val DarkExtra = ExtraColors(
 
 private fun scheme(x: ExtraColors): ColorScheme {
     val base = if (x.isDark) darkColorScheme() else lightColorScheme()
-    val primary = if (x.isDark) Color(0xFFA4D9B2) else Color(0xFF28613B)
+    val primary = if (x.isDark) Color(0xFF3FB950) else Color(0xFF1A7F37)
     val onPrimary = if (x.isDark) Color(0xFF0C0E10) else Color.White
     return base.copy(
         primary = primary,
         onPrimary = onPrimary,
-        primaryContainer = primary.copy(alpha = if (x.isDark) 0.20f else 0.16f),
-        onPrimaryContainer = x.textPrimary,
+        primaryContainer = if (x.isDark) Color(0xFF033A16) else Color(0xFFDAFBE1),
+        onPrimaryContainer = if (x.isDark) Color(0xFFCFF7D3) else Color(0xFF1F2328),
         secondary = primary,
         onSecondary = onPrimary,
         secondaryContainer = x.raised,
@@ -106,21 +110,21 @@ private fun scheme(x: ExtraColors): ColorScheme {
     )
 }
 
-private val sans = FontFamily.SansSerif
+private val systemSans = FontFamily.SansSerif
 
-private val AppTypography = Typography(
-    displaySmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
+private fun appTypography(display: FontFamily): Typography = Typography(
+    displaySmall = TextStyle(fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+    titleLarge = TextStyle(fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 24.sp),
+    titleMedium = TextStyle(fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = display, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
+    labelSmall = TextStyle(fontFamily = systemSans, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
 )
 
 private val AppShapes = Shapes(
@@ -140,6 +144,23 @@ object AppTheme {
 @Composable
 fun GhTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val extra = if (dark) DarkExtra else LightExtra
+    val context = LocalContext.current
+    val display = remember(context) {
+        val asset = "fonts/SpaceGrotesk-Variable.ttf"
+        fun face(weight: FontWeight) = Font(
+            path = asset,
+            assetManager = context.assets,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+        )
+        FontFamily(
+            face(FontWeight.Normal),
+            face(FontWeight.Medium),
+            face(FontWeight.SemiBold),
+            face(FontWeight.Bold),
+            face(FontWeight.ExtraBold),
+        )
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -150,6 +171,6 @@ fun GhTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Un
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalExtraColors provides extra) {
-        MaterialTheme(colorScheme = scheme(extra), typography = AppTypography, shapes = AppShapes, content = content)
+        MaterialTheme(colorScheme = scheme(extra), typography = appTypography(display), shapes = AppShapes, content = content)
     }
 }
