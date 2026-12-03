@@ -166,17 +166,10 @@ private fun StatsContent(
         if (refresh is RefreshState.Failed) {
             item("error") { ErrorBanner(refresh.message) }
         }
-        item("hero") { HeroCard(data, avatar, stats, numbersFamily) }
-        // The heatmap saves its selected date, dialog visibility, and scroll position.
+        // Keep the profile, headline total, and account-scoped heatmap together as one overview.
+        // The heatmap itself saves its selected date, dialog visibility, and scroll position.
         item(key = "year:${data.contributions.username.lowercase(Locale.ROOT)}") {
-            SectionCard(title = "Your year") {
-                YearHeatmap(
-                    days = data.contributions.days,
-                    levels = levels,
-                    radiusFraction = design.cellShape.radiusFraction,
-                    weekStartsMonday = design.weekStartsMonday,
-                )
-            }
+            HeroCard(data, avatar, stats, numbersFamily, levels, design)
         }
         item("tiles") { StatTiles(stats, numbersFamily) }
         item("month") { InsightCard(stats, numbersFamily) }
@@ -253,7 +246,14 @@ private fun ErrorBanner(message: String) {
 // ------------------------------------------------------------------ hero
 
 @Composable
-private fun HeroCard(data: UserData, avatar: android.graphics.Bitmap?, stats: Stats, numbersFamily: FontFamily) {
+private fun HeroCard(
+    data: UserData,
+    avatar: android.graphics.Bitmap?,
+    stats: Stats,
+    numbersFamily: FontFamily,
+    levels: List<Color>,
+    design: WidgetDesign,
+) {
     val login = data.profile?.login ?: data.contributions.username
     val name = data.profile?.displayName ?: login
     val primary = MaterialTheme.colorScheme.primary
@@ -292,7 +292,7 @@ private fun HeroCard(data: UserData, avatar: android.graphics.Bitmap?, stats: St
                     )
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
             Text(
                 numbers.format(stats.total),
                 style = MaterialTheme.typography.displaySmall.copy(
@@ -313,6 +313,21 @@ private fun HeroCard(data: UserData, avatar: android.graphics.Bitmap?, stats: St
                 Spacer(Modifier.height(16.dp))
                 Pill("${count(stats.thisMonth, "contribution", "contributions")} this month")
             }
+            Spacer(Modifier.height(24.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.colors.hairline))
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Contribution activity",
+                style = MaterialTheme.typography.titleSmall,
+                color = AppTheme.colors.textPrimary,
+            )
+            Spacer(Modifier.height(12.dp))
+            YearHeatmap(
+                days = data.contributions.days,
+                levels = levels,
+                radiusFraction = design.cellShape.radiusFraction,
+                weekStartsMonday = design.weekStartsMonday,
+            )
         }
     }
 }
