@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.TextButton
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -281,7 +283,12 @@ private fun HeatmapDatePicker(
             }
         }
     }
+    // The calendar has seven fixed columns; text entry fits compact windows and
+    // enlarged system text while retaining Material's calendar toggle.
+    val configuration = LocalConfiguration.current
     val state = rememberDatePickerState(
+        initialDisplayMode = if (configuration.screenWidthDp < 360 || configuration.fontScale > 1.3f)
+            DisplayMode.Input else DisplayMode.Picker,
         initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         yearRange = maxOf(firstWeek, byDate.keys.min()).year..last.year,
         selectableDates = allowed,
