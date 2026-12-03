@@ -80,6 +80,7 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -131,7 +132,6 @@ private fun StatsContent(
     refresh: RefreshState,
     numberFont: NumberFont,
 ) {
-    val stats = remember(data.contributions) { Stats.from(data.contributions) }
     val context = LocalContext.current
     val numbersFamily = remember(numberFont) { numberFontFamily(context, numberFont) }
     val displayFamily = remember(context) { numberFontFamily(context, NumberFont.SPACE_GROTESK) }
@@ -147,6 +147,8 @@ private fun StatsContent(
             value = System.currentTimeMillis()
         }
     }
+    val today = Instant.ofEpochMilli(now).atOffset(ZoneOffset.UTC).toLocalDate()
+    val stats = remember(data.contributions, today) { Stats.from(data.contributions, today) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
