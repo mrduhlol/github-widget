@@ -136,7 +136,10 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
                 changingAccount = changingAccount && username.isNotBlank(),
                 onDone = {
                     changingAccount = false
-                    if (!pendingOnboardingLink) tab = Tab.WIDGET
+                    if (!pendingOnboardingLink) {
+                        tab = Tab.WIDGET
+                        openWidget(null, PreviewSize.WIDE)
+                    }
                     pendingOnboardingLink = false
                 },
                 onCancel = {
