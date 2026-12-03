@@ -21,34 +21,57 @@ import kotlinx.coroutines.withContext
  */
 class WidgetConfigActivity : ComponentActivity() {
 
+    private var reconfigure = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setResult(RESULT_CANCELED)
         val id = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        if (id <= AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
+        val manager = AppWidgetManager.getInstance(this)
+        val provider = manager.getAppWidgetInfo(id)?.provider
+        val kind = WidgetKind.entries.firstOrNull { it.component(this) == provider }
+        if (kind == null) {
             finish()
             return
         }
         Repository.init(this)
-        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider
-        val kind = WidgetKind.entries.firstOrNull { it.component(this) == provider }
-        val reconfigure = WidgetUpdater.wasDrawn(this, id)
+        // Rendering marks the ID as drawn, so retain the original launch classification.
+        reconfigure = savedInstanceState?.getBoolean(STATE_RECONFIGURE)
+            ?: WidgetUpdater.wasDrawn(this, id)
         lifecycleScope.launch {
             withContext(Dispatchers.Default) {
                 WidgetUpdater.update(applicationContext, intArrayOf(id))
                 ContributionWidgetProvider.scheduleRefresh(
-                    applicationContext, kind == WidgetKind.STREAK || kind?.layout?.isReviewWidget == true,
+                    applicationContext, kind == WidgetKind.STREAK || kind.layout?.isReviewWidget == true,
                 )
+            }
+            if (manager.getAppWidgetInfo(id)?.provider != provider) {
+                finish()
+                return@launch
             }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
             if (!Repository.hasUser || reconfigure) {
-                val layout = kind?.resolvedLayout(Repository.design.value.layout, Repository.design.value.contributionLayout)
+                val layout = kind.resolvedLayout(Repository.design.value.layout, Repository.design.value.contributionLayout)
                 startActivity(Intent(this@WidgetConfigActivity, MainActivity::class.java)
-                    .putExtra(MainActivity.EXTRA_WIDGET_LAYOUT, layout?.name)
+                    .putExtra(MainActivity.EXTRA_WIDGET_LAYOUT, layout.name)
                     .putExtra(MainActivity.EXTRA_WIDGET_PORTRAIT, kind == WidgetKind.PORTRAIT_PROFILE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             finish()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_RECONFIGURE, reconfigure)
+        super.onSaveInstanceState(outState)
+    }
+
+    private companion object {
+        const val STATE_RECONFIGURE = "widget_config_reconfigure"
     }
 }
