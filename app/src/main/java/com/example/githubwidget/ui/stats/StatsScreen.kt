@@ -65,6 +65,7 @@ import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.Stats
 import com.example.githubwidget.data.UserData
 import com.example.githubwidget.design.NumberFont
+import com.example.githubwidget.design.Palettes
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
@@ -134,7 +135,12 @@ private fun StatsContent(
     val context = LocalContext.current
     val numbersFamily = remember(numberFont) { numberFontFamily(context, numberFont) }
     val displayFamily = remember(context) { numberFontFamily(context, NumberFont.SPACE_GROTESK) }
-    val levels = AppTheme.colors.graph
+    val dark = AppTheme.colors.isDark
+    val emptyCell = AppTheme.colors.raised
+    val levels = remember(context, design, dark, emptyCell) {
+        val palette = Palettes.colors(context, design.copy(opacity = 100), dark)
+        listOf(emptyCell) + palette.levels.drop(1).map { Color(it) }
+    }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(30_000)
