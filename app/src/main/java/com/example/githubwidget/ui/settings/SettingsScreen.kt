@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,8 +63,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
@@ -74,7 +77,6 @@ import com.example.githubwidget.ui.components.Hairline
 import com.example.githubwidget.ui.components.NavRow
 import com.example.githubwidget.ui.components.ScreenHeader
 import com.example.githubwidget.ui.components.SecondaryButton
-import com.example.githubwidget.ui.components.SegmentedChoice
 import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.theme.AppTheme
 import kotlinx.coroutines.delay
@@ -82,6 +84,7 @@ import kotlinx.coroutines.launch
 
 private const val PROJECT_URL = "https://github.com/mrduhlol/github-widget"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(onChangeAccount: () -> Unit) {
     val context = LocalContext.current
@@ -113,52 +116,40 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        item { ScreenHeader("Settings") }
-
-        // -------------------------------------------------- account
         item {
-            SettingsGroup("GitHub profile") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                ) {
-                    Avatar(avatar, displayName, 52.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AppTheme.colors.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "@$login",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppTheme.colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                SecondaryButton("Change GitHub username", onChangeAccount, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                Hairline()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScreenHeader("Settings")
+                Text(
+                    "Manage your home-screen widgets and the GitHub activity they show.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = AppTheme.colors.textSecondary,
+                )
+            }
+        }
+
+        // -------------------------------------------------- widget
+        item {
+            SettingsGroup("Widget management") {
                 NavRow(
-                    title = "Open profile on GitHub",
-                    icon = Icons.Rounded.AccountCircle,
+                    title = "Add to home screen",
+                    icon = Icons.Rounded.Add,
                     flatIcon = true,
-                    onClick = { openUrl(context, "https://github.com/$login") },
+                    onClick = { if (!WidgetPinning.request(context)) showHelp = true },
                 )
                 Hairline()
                 NavRow(
-                    title = "Remove GitHub profile",
-                    icon = Icons.AutoMirrored.Rounded.ExitToApp,
-                    iconTint = AppTheme.colors.danger,
-                    titleColor = AppTheme.colors.danger,
+                    title = "How to add the widget",
+                    icon = Icons.Rounded.Info,
                     flatIcon = true,
-                    onClick = { confirmSignOut = true },
-                    trailing = {},
+                    onClick = { showHelp = true },
+                )
+                Hairline()
+                NavRow(
+                    title = "Reset appearance",
+                    subtitle = "Restore default colors and layout",
+                    icon = Icons.Rounded.Edit,
+                    flatIcon = true,
+                    onClick = { confirmReset = true },
                 )
             }
         }
@@ -172,16 +163,23 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     color = AppTheme.colors.textPrimary,
                 )
                 Spacer(Modifier.height(10.dp))
-                SegmentedChoice(
-                    options = Repository.REFRESH_CHOICES,
-                    selected = refreshHours,
-                    label = { "$it h" },
-                    onSelect = { Repository.setRefreshHours(it) },
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Repository.REFRESH_CHOICES.forEach { hours ->
+                        FilterChip(
+                            selected = refreshHours == hours,
+                            onClick = { Repository.setRefreshHours(hours) },
+                            label = { Text(if (hours == 1) "1 hour" else "$hours hours") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Widgets update automatically. Use Refresh now to check for new activity.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -213,33 +211,46 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
             }
         }
 
-        // -------------------------------------------------- widget
+        // -------------------------------------------------- account
         item {
-            SettingsGroup("Widget") {
+            SettingsGroup("GitHub profile") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                ) {
+                    Avatar(avatar, displayName, 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AppTheme.colors.textPrimary,
+                        )
+                        Text(
+                            "@$login",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppTheme.colors.textSecondary,
+                        )
+                    }
+                }
+                SecondaryButton("Change GitHub username", onChangeAccount, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                Hairline()
                 NavRow(
-                    title = "Add to home screen",
-                    icon = Icons.Rounded.Add,
+                    title = "Open profile on GitHub",
+                    icon = Icons.Rounded.AccountCircle,
                     flatIcon = true,
-                    onClick = { if (!WidgetPinning.request(context)) showHelp = true },
+                    onClick = { openUrl(context, "https://github.com/$login") },
                 )
                 Hairline()
                 NavRow(
-                    title = "How to add the widget",
-                    icon = Icons.Rounded.Info,
+                    title = "Remove GitHub profile",
+                    icon = Icons.AutoMirrored.Rounded.ExitToApp,
+                    iconTint = AppTheme.colors.danger,
+                    titleColor = AppTheme.colors.danger,
                     flatIcon = true,
-                    onClick = { showHelp = true },
-                )
-            }
-        }
-
-        item {
-            SettingsGroup("Widget appearance") {
-                NavRow(
-                    title = "Reset appearance",
-                    subtitle = "Restore default colors and layout",
-                    icon = Icons.Rounded.Edit,
-                    flatIcon = true,
-                    onClick = { confirmReset = true },
+                    onClick = { confirmSignOut = true },
+                    trailing = {},
                 )
             }
         }
@@ -427,14 +438,13 @@ private fun SettingsGroup(
     Column(Modifier.fillMaxWidth()) {
         Text(
             title,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            color = AppTheme.colors.textPrimary,
         )
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.medium,
             color = AppTheme.colors.card,
-            border = androidx.compose.foundation.BorderStroke(1.dp, AppTheme.colors.hairline),
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), content = content)
         }
@@ -465,6 +475,7 @@ private fun FaqItem(question: String, answer: String) {
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
                 .clip(MaterialTheme.shapes.medium)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
                 .clickable(role = Role.Button, onClickLabel = if (open) "Hide answer" else "Show answer") { open = !open }
                 .padding(horizontal = 4.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
