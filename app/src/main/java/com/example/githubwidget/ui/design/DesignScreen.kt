@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -157,8 +158,8 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
 
     LazyColumn(
         Modifier.fillMaxSize().background(AppTheme.colors.canvas).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = if (isProfile) 4.dp else 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isProfile) 14.dp else 20.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
             Column(
@@ -168,11 +169,12 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                 TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("‹  All widgets")
                 }
-                Text(layout.label, style = MaterialTheme.typography.headlineMedium,
-                    color = AppTheme.colors.textPrimary)
+                Text(layout.label, style = MaterialTheme.typography.headlineLarge,
+                    color = AppTheme.colors.textPrimary, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(4.dp))
                 Text(layout.description, style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary)
-                Spacer(Modifier.height(if (isProfile) 10.dp else 14.dp))
+                Spacer(Modifier.height(20.dp))
                 val previewMaxWidth = when (previewSize) {
                     PreviewSize.SMALL -> 226.dp
                     PreviewSize.PORTRAIT -> 160.dp
@@ -201,6 +203,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                         maxScale = if (isProfile) 1.25f else 1f,
                     )
                 }
+                Spacer(Modifier.height(8.dp))
                 if (realData == null && !design.layout.isReviewWidget) {
                     Text("Example data · Refresh Stats to load your activity", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
                 }
@@ -423,7 +426,7 @@ private fun PaletteRow(design: WidgetDesign, onSelect: (String) -> Unit, onCusto
     }
     Text(selectedName, style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.textSecondary)
     Spacer(Modifier.height(12.dp))
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 4.dp)) {
+    LazyRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 4.dp)) {
         items(options) { id ->
             val swatchDesign = design.copy(paletteId = id)
             val colors = remember(id, dark, design.customColor, design.background, design.opacity) {
@@ -451,9 +454,9 @@ private fun Swatch(label: String, levels: List<Color>, selected: Boolean, showEd
     val ring by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else AppTheme.colors.hairline, label = "ring")
     Column(
         Modifier
-            .width(64.dp)
+            .widthIn(min = 72.dp, max = 100.dp)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick, onClickLabel = "Use $label colors")
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -493,7 +496,6 @@ private fun Swatch(label: String, levels: List<Color>, selected: Boolean, showEd
             label,
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) AppTheme.colors.textPrimary else AppTheme.colors.textSecondary,
-            maxLines = 2,
             textAlign = TextAlign.Center,
         )
     }
@@ -647,8 +649,8 @@ private fun WidgetCatalogTile(
 @Composable
 private fun NumberFontChoice(onSelect: (NumberFont) -> Unit) {
     val selected by Repository.numberFont.collectAsState()
-    val columns = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val columns = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         NumberFont.entries.chunked(columns).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { font ->
@@ -670,7 +672,7 @@ private fun FontCard(font: NumberFont, selected: Boolean, onClick: () -> Unit, m
         modifier
             .clip(shape)
             .border(selectionBorder(selected), border, shape)
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(14.dp),
     ) {
         Text(font.label, style = MaterialTheme.typography.labelMedium, color = AppTheme.colors.textSecondary)
@@ -833,7 +835,7 @@ private fun ProfileCardOptions(design: WidgetDesign, update: ((WidgetDesign) -> 
 
 @Composable
 private fun ProfileChoices(choices: List<Triple<String, Boolean, () -> Unit>>) {
-    val columns = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
+    val columns = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         choices.chunked(columns).forEach { group ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
