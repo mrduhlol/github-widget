@@ -55,7 +55,7 @@ object Repository {
     private const val KEY_REFRESH_HOURS = "refresh_hours"
     private const val KEY_NUMBER_FONT = "number_font"
     private const val CACHE_FILE = "contributions_v3.json"
-    private const val AVATAR_FILE = "avatar.png"
+    private const val AVATAR_FILE = "avatar_v4.cache"
 
     val REFRESH_CHOICES = listOf(1, 3, 6, 12)
     private const val DEFAULT_REFRESH_HOURS = 3
@@ -104,7 +104,7 @@ object Repository {
         _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
         _data.value = readCache()?.takeIf { it.contributions.username.equals(_username.value, true) }
         if (_data.value != null) {
-            _avatar.value = runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
+            _avatar.value = readAvatar(_username.value)
         }
         initialized = true
     }
@@ -164,7 +164,7 @@ object Repository {
             synchronized<Unit>(accountLock) {
                 if (generation != accountGeneration) return@launch
                 if (cachedAccountGeneration != generation) {
-                    writeAvatar(lookup.avatar)
+                    writeAvatar(login, lookup.avatar)
                     writeCache(lookup.data)
                     cachedAccountGeneration = generation
                 }
@@ -190,7 +190,8 @@ object Repository {
             synchronized(accountLock) {
                 if (generation != accountGeneration) return@launch
                 File(app.filesDir, CACHE_FILE).delete()
-                writeAvatar(null)
+                app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE).edit().remove("data_json").apply()
+                writeAvatar("", null)
             }
             WidgetUpdater.updateAll(app)
         }
@@ -271,7 +272,7 @@ object Repository {
                         _avatar.value = avatar
                     }
                     if (avatar != null || cachedAccountGeneration != account.generation) {
-                        writeAvatar(_avatar.value)
+                        writeAvatar(account.name, _avatar.value)
                     }
                     writeCache(fresh)
                     cachedAccountGeneration = account.generation
@@ -412,12 +413,44 @@ object Repository {
         )
     }.getOrNull()
 
-    private fun writeAvatar(bmp: Bitmap?) {
-        val f = File(app.filesDir, AVATAR_FILE)
+    internal fun accountSession(username: String): Long? = synchronized(accountLock) {
+        accountGeneration.takeIf { _username.value == username }
+    }
+
+    internal fun publishForAccount(username: String, session: Long, publish: () -> Unit): Boolean =
+        synchronized(accountLock) {
+            if (_username.value != username || accountGeneration != session) return@synchronized false
+            publish()
+            true
+        }
+
+    private fun avatarFile() = android.util.AtomicFile(File(app.filesDir, AVATAR_FILE))
+
+    private fun readAvatar(username: String): Bitmap? = runCatching {
+        java.io.DataInputStream(avatarFile().openRead()).use {
+            if (it.readUTF().equals(username, ignoreCase = true)) BitmapFactory.decodeStream(it) else null
+        }
+    }.getOrNull()
+
+    private fun writeAvatar(username: String, bmp: Bitmap?) {
+        val file = avatarFile()
+        File(app.filesDir, "avatar.png").delete()
         if (bmp == null) {
-            f.delete()
+            file.delete()
             return
         }
-        runCatching { f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        runCatching {
+            val output = file.startWrite()
+            try {
+                val record = java.io.DataOutputStream(output)
+                record.writeUTF(username)
+                check(bmp.compress(Bitmap.CompressFormat.PNG, 100, record))
+                record.flush()
+                file.finishWrite(output)
+            } catch (failure: Exception) {
+                file.failWrite(output)
+                throw failure
+            }
+        }
     }
 }
