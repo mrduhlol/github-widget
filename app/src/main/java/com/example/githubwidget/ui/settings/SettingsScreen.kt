@@ -40,6 +40,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.AppUpdate
@@ -71,7 +74,6 @@ import com.example.githubwidget.ui.components.Hairline
 import com.example.githubwidget.ui.components.NavRow
 import com.example.githubwidget.ui.components.ScreenHeader
 import com.example.githubwidget.ui.components.SecondaryButton
-import com.example.githubwidget.ui.components.SectionLabel
 import com.example.githubwidget.ui.components.SegmentedChoice
 import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.theme.AppTheme
@@ -111,11 +113,11 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        item { ScreenHeader("Settings", subtitle = "Account, updates and help") }
+        item { ScreenHeader("Settings") }
 
         // -------------------------------------------------- account
         item {
-            SettingsGroup("Account") {
+            SettingsGroup("GitHub profile") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -139,18 +141,18 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                         )
                     }
                 }
-                SecondaryButton("Change account", onChangeAccount, Modifier.fillMaxWidth())
+                SecondaryButton("Change GitHub username", onChangeAccount, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Hairline()
                 NavRow(
-                    title = "View profile on GitHub",
+                    title = "Open profile on GitHub",
                     icon = Icons.Rounded.AccountCircle,
                     flatIcon = true,
                     onClick = { openUrl(context, "https://github.com/$login") },
                 )
                 Hairline()
                 NavRow(
-                    title = "Sign out",
+                    title = "Remove GitHub profile",
                     icon = Icons.AutoMirrored.Rounded.ExitToApp,
                     iconTint = AppTheme.colors.danger,
                     titleColor = AppTheme.colors.danger,
@@ -163,8 +165,12 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
         // -------------------------------------------------- updates
         item {
-            SettingsGroup("Updates") {
-                Text("Refresh every", style = MaterialTheme.typography.titleSmall, color = AppTheme.colors.textPrimary)
+            SettingsGroup("Widget refresh") {
+                Text(
+                    "Automatic refresh interval",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AppTheme.colors.textPrimary,
+                )
                 Spacer(Modifier.height(10.dp))
                 SegmentedChoice(
                     options = Repository.REFRESH_CHOICES,
@@ -211,7 +217,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
         item {
             SettingsGroup("Widget") {
                 NavRow(
-                    title = "Add widget to home screen",
+                    title = "Add to home screen",
                     icon = Icons.Rounded.Add,
                     flatIcon = true,
                     onClick = { if (!WidgetPinning.request(context)) showHelp = true },
@@ -223,10 +229,14 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     flatIcon = true,
                     onClick = { showHelp = true },
                 )
-                Hairline()
+            }
+        }
+
+        item {
+            SettingsGroup("Widget appearance") {
                 NavRow(
-                    title = "Reset widget design",
-                    subtitle = "Go back to the original look",
+                    title = "Reset appearance",
+                    subtitle = "Restore default colors and layout",
                     icon = Icons.Rounded.Edit,
                     flatIcon = true,
                     onClick = { confirmReset = true },
@@ -246,25 +256,26 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
         // -------------------------------------------------- about
         item {
-            SettingsGroup("About") {
+            SettingsGroup("App info") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 8.dp),
                 ) {
                     Icon(AppIcons.Graph, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(10.dp))
-                    Text(
-                        "GH Widgets",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppTheme.colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (version != null) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "Version $version",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppTheme.colors.textTertiary,
+                            "GH Widgets",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AppTheme.colors.textPrimary,
                         )
+                        if (version != null) {
+                            Text(
+                                "Version $version",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppTheme.colors.textSecondary,
+                            )
+                        }
                     }
                 }
                 Text(
@@ -278,7 +289,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 UpdateCheckRow(version)
                 Hairline()
                 NavRow(
-                    title = "Project page",
+                    title = "Project on GitHub",
                     subtitle = "Source code and feedback",
                     icon = Icons.Rounded.Favorite,
                     flatIcon = true,
@@ -302,8 +313,8 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
     if (confirmReset) {
         ConfirmDialog(
-            title = "Reset widget design?",
-            body = "Colors, layout and other style choices go back to how they were at the start. Your account stays the same.",
+            title = "Reset widget appearance?",
+            body = "This restores the default colors, layout and other style choices for your widget.",
             confirm = "Reset",
             onConfirm = {
                 confirmReset = false
@@ -315,9 +326,9 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
     if (confirmSignOut) {
         ConfirmDialog(
-            title = "Sign out?",
-            body = "Your widget will be empty until you enter a username again. Your widget design is kept.",
-            confirm = "Sign out",
+            title = "Remove GitHub profile?",
+            body = "Your widget will be empty until you enter a GitHub username again. Your widget appearance is kept.",
+            confirm = "Remove profile",
             danger = true,
             onConfirm = {
                 confirmSignOut = false
@@ -346,8 +357,7 @@ private fun UpdateCheckRow(currentVersion: String?) {
             checking -> "Checking…"
             available != null -> "Version ${available!!.latestVersion} available"
             status != null -> status
-            currentVersion != null -> "Version $currentVersion · Tap to check"
-            else -> "Tap to check"
+            else -> null
         },
         icon = AppIcons.Download,
         flatIcon = true,
@@ -409,16 +419,20 @@ private fun UpdateCheckRow(currentVersion: String?) {
 
 // ------------------------------------------------------------------ groups
 
-/** One Peggy-style group: small section label over a white rounded card. */
 @Composable
 private fun SettingsGroup(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        SectionLabel(title, Modifier.padding(start = 4.dp, bottom = 4.dp))
-        androidx.compose.material3.Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+        Text(
+            title,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
             color = AppTheme.colors.card,
             border = androidx.compose.foundation.BorderStroke(1.dp, AppTheme.colors.hairline),
         ) {
