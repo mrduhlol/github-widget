@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -51,7 +52,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -83,13 +83,11 @@ import com.example.githubwidget.data.SampleData
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
-import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.PrimaryButton
 import com.example.githubwidget.ui.components.SecondaryButton
 import com.example.githubwidget.ui.components.WallpaperBackdrop
-import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.components.WidgetPreview
 import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.ui.theme.GhTheme
@@ -227,17 +225,17 @@ private fun AppIntroduction() {
             Icon(
                 AppIcons.Octocat,
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 "GH Widgets",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = AppTheme.colors.textPrimary,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
         Text(
             "GitHub on your home screen",
             style = MaterialTheme.typography.displaySmall,
@@ -245,28 +243,40 @@ private fun AppIntroduction() {
             color = AppTheme.colors.textPrimary,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             "See your contribution graph at a glance. All you need is your GitHub username.",
             style = MaterialTheme.typography.bodyLarge,
             color = AppTheme.colors.textSecondary,
         )
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.widthIn(max = 320.dp)) {
-            WallpaperBackdrop {
-                WidgetPreview(
-                    design = WidgetDesign(layout = WidgetLayout.CLASSIC),
-                    data = SampleData.userData,
-                    avatar = null,
-                    widthDp = 320f,
-                    heightDp = 160f,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentDescription = "Example GitHub contribution widget",
+        Spacer(Modifier.height(20.dp))
+        Surface(
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = AppTheme.colors.raised,
+            border = BorderStroke(1.dp, AppTheme.colors.hairline),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                WallpaperBackdrop(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    WidgetPreview(
+                        design = WidgetDesign(layout = WidgetLayout.CLASSIC),
+                        data = SampleData.userData,
+                        avatar = null,
+                        widthDp = 320f,
+                        heightDp = 160f,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentDescription = "Example GitHub contribution widget",
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Example widget",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppTheme.colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text("Example widget", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
     }
 }
 
@@ -397,7 +407,6 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
     val context = LocalContext.current
     val design by Repository.design.collectAsState()
     val hasWidget = remember { WidgetUpdater.hasWidgets(context) }
-    var showHelp by remember { mutableStateOf(false) }
 
     val login = lookup.data.contributions.username
     val displayName = lookup.data.profile?.displayName ?: login
@@ -420,7 +429,8 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                if (changingAccount || hasWidget) "Check that this is the profile you want to follow." else "Check your profile, then add your widget.",
+                if (changingAccount || hasWidget) "Check that this is the profile you want to follow."
+                else "Confirm your profile, then choose a widget to add.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = AppTheme.colors.textSecondary,
             )
@@ -485,39 +495,9 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
             Spacer(Modifier.height(16.dp))
         },
         actions = {
-            when {
-                changingAccount -> {
-                    PrimaryButton("Use this account", ::finish)
-                    Spacer(Modifier.height(10.dp))
-                    SecondaryButton("Not me", onNotMe, Modifier.fillMaxWidth())
-                }
-                hasWidget -> {
-                    PrimaryButton("Looks good", ::finish)
-                    Spacer(Modifier.height(4.dp))
-                    QuietButton("Not me, go back", onNotMe)
-                }
-                else -> {
-                    PrimaryButton("Add to home screen", onClick = {
-                        if (WidgetPinning.request(context, design.layout)) {
-                            finish()
-                        } else {
-                            showHelp = true
-                        }
-                    })
-                    Spacer(Modifier.height(4.dp))
-                    QuietButton("I'll add it later", ::finish, Modifier.fillMaxWidth())
-                    QuietButton("Choose another profile", onNotMe, Modifier.fillMaxWidth())
-                }
-            }
+            PrimaryButton(if (changingAccount || hasWidget) "Use this profile" else "Choose a widget", ::finish)
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Choose another profile", onNotMe, Modifier.fillMaxWidth())
         },
     )
-
-    if (showHelp) AddWidgetHelpSheet(onDismiss = { showHelp = false })
-}
-
-@Composable
-private fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary, textAlign = TextAlign.Center)
-    }
 }
