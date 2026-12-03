@@ -20,6 +20,7 @@ import com.example.githubwidget.R
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.RefreshState
 import com.example.githubwidget.data.ReviewInbox
+import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.design.Background
 import kotlinx.coroutines.delay
@@ -33,7 +34,14 @@ object WidgetUpdater {
     private const val REPLAY_PIXEL_BUDGET = 240_000L
     private val renderLock = Any()
     private val activeReplays = mutableMapOf<Int, Any>()
-    private data class RenderKey(val layout: WidgetLayout, val width: Float, val height: Float, val dark: Boolean, val pixelBudget: Int)
+    private data class RenderKey(
+        val layout: WidgetLayout,
+        val width: Float,
+        val height: Float,
+        val dark: Boolean,
+        val pixelBudget: Int,
+        val inbox: ReviewInboxState?,
+    )
 
     fun widgetIds(context: Context): IntArray =
         WidgetKind.entries.flatMap { kind ->
@@ -76,7 +84,7 @@ object WidgetUpdater {
                         // Some launchers reject updates containing several full-size bitmaps.
                         Log.w("GHWidget", "Retrying widget $id with one compact layout", error)
                         val size = normalizeHostSize(
-                            legacySize(options, isLandscape(context), fallback),
+                            sizeDp(context, options, fallback),
                             context.resources.displayMetrics.widthPixels / density,
                             context.resources.displayMetrics.heightPixels / density,
                             density,
@@ -139,14 +147,14 @@ object WidgetUpdater {
     }
 
     /** Current orientation size for callers that need a single preview. */
-    fun sizeDp(context: Context, options: Bundle?): SizeF {
+    fun sizeDp(context: Context, options: Bundle?, fallback: SizeF = SizeF(320f, 160f)): SizeF {
+        val legacy = legacySize(options, isLandscape(context), fallback)
         val sizes = exactSizes(options)
         if (sizes.isNotEmpty()) {
-            val fallback = legacySize(options, isLandscape(context))
             // OPTION_APPWIDGET_SIZES is unordered; choose by bounds, never list position.
-            return sizes.minBy { kotlin.math.abs(it.width - fallback.width) + kotlin.math.abs(it.height - fallback.height) }
+            return sizes.minBy { kotlin.math.abs(it.width - legacy.width) + kotlin.math.abs(it.height - legacy.height) }
         }
-        return legacySize(options, isLandscape(context))
+        return legacy
     }
 
     private fun isLandscape(context: Context) =
@@ -286,7 +294,7 @@ object WidgetUpdater {
             Repository.hasUser -> WidgetRenderer.Placeholder.LOADING
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
-        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, size.width, size.height, dark, pixelBudget)) {
+        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, size.width, size.height, dark, pixelBudget, inbox)) {
             WidgetRenderer.render(
                 context, design, data, Repository.avatar.value, size.width, size.height, dark, placeholder,
                 Repository.numberFont.value, maxPixels = pixelBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
