@@ -2,6 +2,7 @@ package com.example.githubwidget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -35,13 +36,8 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(context)
                 val provider = intent.component ?: return
                 paint(context, refresh = true) {
-                    // Some hosts deliver the callback before the new widget is queryable.
-                    for (waitMs in PIN_REGISTRATION_DELAYS_MS) {
-                        if (mgr.getAppWidgetInfo(id)?.provider == provider) return@paint intArrayOf(id)
-                        delay(waitMs)
-                    }
-                    if (mgr.getAppWidgetInfo(id)?.provider == provider) intArrayOf(id)
-                    else mgr.getAppWidgetIds(provider)
+                    val registered = awaitRegistration(mgr, intArrayOf(id), provider)
+                    if (registered.isNotEmpty()) registered else mgr.getAppWidgetIds(provider)
                 }
             }
             ACTION_CONTRIBUTION_TAP -> onContributionTap(context, intent)
@@ -86,7 +82,23 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
-        paint(context, refresh = true) { ids }
+        paint(context, refresh = true) { awaitRegistration(mgr, ids, ComponentName(context, javaClass)) }
+    }
+
+    private suspend fun awaitRegistration(
+        manager: AppWidgetManager,
+        ids: IntArray,
+        provider: ComponentName,
+    ): IntArray {
+        fun registeredIds() = ids.filter { manager.getAppWidgetInfo(it)?.provider == provider }.toIntArray()
+        var registered = registeredIds()
+        // Some hosts announce new widgets before their IDs are queryable.
+        for (waitMs in REGISTRATION_DELAYS_MS) {
+            if (registered.size == ids.size) break
+            delay(waitMs)
+            registered = registeredIds()
+        }
+        return registered
     }
 
     /** Redraw at the new size when the user resizes the widget. */
@@ -127,7 +139,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
         internal const val ACTION_PINNED = "com.example.githubwidget.action.PINNED"
         internal const val ACTION_CONTRIBUTION_TAP = "com.example.githubwidget.action.CONTRIBUTION_TAP"
         private const val ACTION_REPLAY = "com.example.githubwidget.action.REPLAY_CONTRIBUTIONS"
-        private val PIN_REGISTRATION_DELAYS_MS = longArrayOf(100, 200, 400, 800)
+        private val REGISTRATION_DELAYS_MS = longArrayOf(100, 200, 400, 800)
         private val tapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
         private val pendingTaps = mutableMapOf<Int, Long>()
     }
