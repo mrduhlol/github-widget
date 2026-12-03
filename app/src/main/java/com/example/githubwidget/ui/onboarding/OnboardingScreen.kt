@@ -1,15 +1,9 @@
 package com.example.githubwidget.ui.onboarding
 
-import android.graphics.BitmapFactory
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,10 +12,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,8 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -49,8 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,25 +54,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -94,23 +71,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.githubwidget.R
 import com.example.githubwidget.data.Lookup
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.SampleData
-import com.example.githubwidget.data.ReviewInboxState
-import com.example.githubwidget.data.ReviewRequest
-import com.example.githubwidget.data.ReviewResults
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
-import com.example.githubwidget.widget.WidgetRenderer
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
@@ -126,30 +92,32 @@ import com.example.githubwidget.widget.WidgetUpdater
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
-private enum class Step { WELCOME, USERNAME, CONFIRM }
+private enum class Step { USERNAME, CONFIRM }
 
 /**
- * First-run flow: welcome → "what's your username?" → "is this you?" + add widget.
- * When [changingAccount] is true the welcome step is skipped and the user can cancel.
+ * Introduce the widget alongside profile search, then confirm the matching account.
+ * When [changingAccount] is true, profile search offers a cancel action.
  */
 @Composable
 fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
-    val steps = remember(changingAccount) {
-        if (changingAccount) listOf(Step.USERNAME, Step.CONFIRM) else Step.entries.toList()
-    }
-    var step by rememberSaveable { mutableStateOf(steps.first()) }
+    var step by rememberSaveable { mutableStateOf(Step.USERNAME) }
     var name by rememberSaveable { mutableStateOf("") }
     var lookup by remember { mutableStateOf<Lookup?>(null) }
+    var acceptingLookup by remember { mutableStateOf(true) }
 
     // The lookup holds a bitmap and isn't saved; if it's gone (process death), ask again.
     LaunchedEffect(step, lookup) {
         if (step == Step.CONFIRM && lookup == null) step = Step.USERNAME
     }
 
-    val index = steps.indexOf(step).coerceAtLeast(0)
-    val canGoBack = index > 0 || changingAccount
+    val canGoBack = step == Step.CONFIRM || changingAccount
     val goBack: () -> Unit = {
-        if (index > 0) step = steps[index - 1] else onCancel()
+        if (step == Step.CONFIRM) {
+            step = Step.USERNAME
+        } else {
+            acceptingLookup = false
+            onCancel()
+        }
     }
     BackHandler(enabled = canGoBack, onBack = goBack)
 
@@ -163,13 +131,7 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            TopBar(
-                count = steps.size,
-                index = index,
-                showBack = canGoBack,
-                backIsClose = index == 0,
-                onBack = goBack,
-            )
+            if (canGoBack) TopBar(backIsClose = step == Step.USERNAME, onBack = goBack)
             AnimatedContent(
                 targetState = step,
                 modifier = Modifier.weight(1f),
@@ -182,13 +144,15 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                 label = "onboardingStep",
             ) { s ->
                 when (s) {
-                    Step.WELCOME -> WelcomeStep(onNext = { step = Step.USERNAME })
                     Step.USERNAME -> UsernameStep(
+                        changingAccount = changingAccount,
                         name = name,
                         onNameChange = { name = it },
                         onFound = {
-                            lookup = it
-                            step = Step.CONFIRM
+                            if (acceptingLookup && step == Step.USERNAME) {
+                                lookup = it
+                                step = Step.CONFIRM
+                            }
                         },
                     )
                     Step.CONFIRM -> lookup?.let {
@@ -208,49 +172,14 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
 // ------------------------------------------------------------------ chrome
 
 @Composable
-private fun TopBar(count: Int, index: Int, showBack: Boolean, backIsClose: Boolean, onBack: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        if (showBack) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
-                Icon(
-                    if (backIsClose) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = if (backIsClose) "Cancel" else "Back",
-                    tint = AppTheme.colors.textPrimary,
-                )
-            }
-        }
-        if (count > 1) {
-            Column(
-                Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Text(
-                    "Step ${index + 1} of $count",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AppTheme.colors.textSecondary,
-                )
-                StepDots(count, index)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepDots(count: Int, index: Int, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(count) { i ->
-            val active = i == index
-            val w by animateDpAsState(if (active) 22.dp else 7.dp, tween(280), label = "dotWidth")
-            val c by animateColorAsState(
-                when {
-                    active -> MaterialTheme.colorScheme.primary
-                    i < index -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                    else -> AppTheme.colors.hairline
-                },
-                label = "dotColor",
+private fun TopBar(backIsClose: Boolean, onBack: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
+            Icon(
+                if (backIsClose) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = if (backIsClose) "Cancel" else "Back",
+                tint = AppTheme.colors.textPrimary,
             )
-            Box(Modifier.height(7.dp).width(w).clip(CircleShape).background(c))
         }
     }
 }
@@ -259,8 +188,7 @@ private fun StepDots(count: Int, index: Int, modifier: Modifier = Modifier) {
 @Composable
 private fun StepPage(
     content: @Composable ColumnScope.() -> Unit,
-    actions: @Composable ColumnScope.() -> Unit,
-    centered: Boolean = false,
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Keep one composition tree as the IME changes the viewport. Swapping
@@ -270,188 +198,83 @@ private fun StepPage(
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             content()
-            Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
-            Column(
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                content = actions,
-            )
+            if (actions != null) {
+                Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = actions,
+                )
+            }
         }
     }
 }
 
-// ------------------------------------------------------------------ step 1: welcome
-
-private enum class WelcomeWidget(
-    val layout: WidgetLayout,
-    val art: Int,
-    val label: String = layout.label,
-    val example: Int? = null,
-) {
-    CONTRIBUTIONS(WidgetLayout.CLASSIC, R.drawable.onboarding_contribution_tiles, "Contributions"),
-    STREAK_ACTIVE(WidgetLayout.STREAK, R.drawable.onboarding_streak, "Streak · Active today", R.drawable.onboarding_aurora_active),
-    STREAK_PENDING(WidgetLayout.STREAK, R.drawable.onboarding_streak, "Streak · Pending", R.drawable.onboarding_aurora_pending),
-    STREAK_BROKEN(WidgetLayout.STREAK, R.drawable.onboarding_streak, "Streak · Broken", R.drawable.onboarding_aurora_broken),
-    GOAL(WidgetLayout.WEEKLY_GOAL, R.drawable.onboarding_goal),
-    PROFILE(WidgetLayout.PROFILE, R.drawable.onboarding_profile),
-    INBOX(WidgetLayout.PR_INBOX, R.drawable.onboarding_inbox),
-    GRAPH(WidgetLayout.GRAPH, R.drawable.onboarding_contribution_tiles),
-    NUMBERS(WidgetLayout.NUMBERS, R.drawable.onboarding_contribution_tiles);
-
-    fun next() = entries[(ordinal + 1) % entries.size]
-}
-
 @Composable
-private fun WelcomeStep(onNext: () -> Unit) {
+private fun AppIntroduction() {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var widget by rememberSaveable { mutableStateOf(WelcomeWidget.CONTRIBUTIONS) }
-    var elapsedMs by rememberSaveable { mutableStateOf(0L) }
-    val previews by produceState<Map<WelcomeWidget, ImageBitmap>>(emptyMap(), context) {
-        val inbox = ReviewInboxState("octocat", ReviewResults(1, listOf(
-            ReviewRequest("Improve search ordering", "octocat/hello-world", "42",
-                "https://github.com/octocat/hello-world/pull/42", "Show exact matches before partial results."),
-        ), 0L))
-        withContext(Dispatchers.Default) {
-            for (slide in WelcomeWidget.entries) {
-                val preview = slide.example?.let { BitmapFactory.decodeResource(context.resources, it) }
-                    ?: WidgetRenderer.render(context, WidgetDesign(layout = slide.layout, opacity = 58),
-                        SampleData.userData, null, 340f, 170f, dark = true, maxPixels = 120_000,
-                        inbox = inbox.takeIf { slide == WelcomeWidget.INBOX })
-                val image = preview.asImageBitmap()
-                withContext(Dispatchers.Main) { value = value + (slide to image) }
-            }
-        }
-    }
-    val ready = previews.size == WelcomeWidget.entries.size
-    val showcaseDuration = 7_000L
-    val unlocked = elapsedMs >= showcaseDuration
-    val secondsLeft = (showcaseDuration - elapsedMs + 999) / 1_000
-    LaunchedEffect(lifecycle, ready) {
-        if (!ready || unlocked) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val start = SystemClock.elapsedRealtime() - elapsedMs
-            try {
-                while (elapsedMs < showcaseDuration) {
-                    val count = WelcomeWidget.entries.size
-                    val index = (elapsedMs * count / showcaseDuration).toInt()
-                    widget = WelcomeWidget.entries[index]
-                    val nextSlide = ((index + 1) * showcaseDuration + count - 1) / count
-                    val nextSecond = (elapsedMs / 1_000 + 1) * 1_000
-                    val nextUpdate = minOf(nextSlide, nextSecond, showcaseDuration)
-                    delay((start + nextUpdate - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
-                    elapsedMs = (SystemClock.elapsedRealtime() - start).coerceAtMost(showcaseDuration)
-                }
-            } finally {
-                elapsedMs = (SystemClock.elapsedRealtime() - start).coerceAtMost(showcaseDuration)
-            }
-        }
-    }
-    val fade = tween<Float>(260, easing = LinearOutSlowInEasing)
-    // The wallpaper is intentionally dark in either system theme.
-    val foreground = Color(0xFFF3F8F5)
-    val secondary = Color(0xFFC5D0CA)
-    Box(Modifier.fillMaxSize().background(Color(0xFF080E0D))) {
-        Crossfade(widget.art, modifier = Modifier.matchParentSize(), animationSpec = fade, label = "widget artwork") { art ->
-            Image(
-                painter = painterResource(art),
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                AppIcons.Octocat,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "GH Widgets",
+                style = MaterialTheme.typography.titleMedium,
+                color = AppTheme.colors.textPrimary,
             )
         }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to Color(0xE5080E0D),
-            .48f to Color(0x35080E0D),
-            1f to Color(0xF0080E0D),
-        )))
-        StepPage(
-            content = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(AppIcons.Octocat, null, Modifier.size(20.dp), tint = foreground)
-                    Text("GH Widgets", style = MaterialTheme.typography.titleMedium, color = foreground)
-                }
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    "Your GitHub. At a glance.",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontFamily = numberFontFamily(context, NumberFont.SPACE_GROTESK),
-                    color = foreground,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "See your contributions without opening GitHub.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = secondary,
-                )
-                Spacer(Modifier.height(20.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0x40101A18),
-                    border = BorderStroke(1.dp, Color(0x438EB6A6)),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Crossfade(widget, animationSpec = fade, label = "widget example") { slide ->
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    val width = minOf(maxWidth, 340.dp)
-                                    Box(Modifier.width(width).height(width / 2), contentAlignment = Alignment.Center) {
-                                        previews[slide]?.let { bitmap ->
-                                            Image(bitmap, "Example ${slide.label} widget", Modifier.fillMaxSize())
-                                        }
-                                    }
-                                }
-                                Text("${slide.label} · Example", style = MaterialTheme.typography.bodySmall, color = secondary)
-                            }
-                        }
-                    }
-                }
-                TextButton(onClick = { widget = widget.next() }, enabled = unlocked) {
-                    Text("Next widget")
-                }
-            },
-            actions = {
-                Button(
-                    onClick = onNext,
-                    enabled = unlocked,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFACDFB7),
-                        contentColor = Color(0xFF132119),
-                        disabledContainerColor = Color(0xFF303632),
-                        disabledContentColor = Color(0xFFC5D0CA),
-                    ),
-                ) { Text(if (unlocked) "Get started" else "Get started · ${secondsLeft}s") }
-                Spacer(Modifier.height(8.dp))
-                Text("Just your GitHub username", style = MaterialTheme.typography.bodySmall,
-                    color = secondary, textAlign = TextAlign.Center)
-            },
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "GitHub on your home screen",
+            style = MaterialTheme.typography.displaySmall,
+            fontFamily = numberFontFamily(context, NumberFont.SPACE_GROTESK),
+            color = AppTheme.colors.textPrimary,
+            modifier = Modifier.semantics { heading() },
         )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "See your contribution graph at a glance. All you need is your GitHub username.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = AppTheme.colors.textSecondary,
+        )
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.widthIn(max = 320.dp)) {
+            WallpaperBackdrop {
+                WidgetPreview(
+                    design = WidgetDesign(layout = WidgetLayout.CLASSIC),
+                    data = SampleData.userData,
+                    avatar = null,
+                    widthDp = 320f,
+                    heightDp = 160f,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentDescription = "Example GitHub contribution widget",
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Example widget", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
     }
 }
 
-// ------------------------------------------------------------------ step 2: username
-
 @Composable
-private fun UsernameStep(name: String, onNameChange: (String) -> Unit, onFound: (Lookup) -> Unit) {
+private fun UsernameStep(
+    changingAccount: Boolean,
+    name: String,
+    onNameChange: (String) -> Unit,
+    onFound: (Lookup) -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        // Wait for the slide-in to settle so the keyboard doesn't fight the animation.
-        kotlinx.coroutines.delay(250)
-        runCatching { focus.requestFocus() }
-    }
 
     val submit: () -> Unit = submit@{
         if (loading) return@submit
@@ -476,39 +299,31 @@ private fun UsernameStep(name: String, onNameChange: (String) -> Unit, onFound: 
 
     StepPage(
         content = {
+            if (changingAccount) {
+                Text(
+                    "Change GitHub profile",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = AppTheme.colors.textPrimary,
+                    modifier = Modifier.semantics { heading() },
+                )
+            } else {
+                AppIntroduction()
+            }
             Spacer(Modifier.height(16.dp))
-            Text(
-                "Find your GitHub profile",
-                style = MaterialTheme.typography.headlineMedium,
-                color = AppTheme.colors.textPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Enter a username or paste your GitHub profile link. We only need your public profile.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = AppTheme.colors.textSecondary,
-            )
-            Spacer(Modifier.height(12.dp))
-            ProfileLinkExample()
-            Spacer(Modifier.height(28.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = {
                     onNameChange(it.replace("\n", ""))
                     error = null
                 },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 enabled = !loading,
                 isError = error != null,
                 textStyle = MaterialTheme.typography.titleLarge.copy(color = AppTheme.colors.textPrimary),
-                label = { Text("GitHub username") },
+                label = { Text("Username or profile link") },
                 placeholder = {
-                    Text("username", style = MaterialTheme.typography.titleLarge, color = AppTheme.colors.textSecondary)
-                },
-                prefix = {
-                    Text("@", style = MaterialTheme.typography.titleLarge, color = AppTheme.colors.textSecondary)
+                    Text("octocat", style = MaterialTheme.typography.titleLarge, color = AppTheme.colors.textSecondary)
                 },
                 shape = MaterialTheme.shapes.large,
                 keyboardOptions = KeyboardOptions(
@@ -546,38 +361,23 @@ private fun UsernameStep(name: String, onNameChange: (String) -> Unit, onFound: 
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                "No password or access token required.",
+                "Uses your public profile. No sign-in required.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppTheme.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            Spacer(Modifier.height(16.dp))
-        },
-        actions = {
+            Spacer(Modifier.height(12.dp))
             PrimaryButton(
                 if (loading) "Finding profile…" else "Find my profile",
                 submit,
-                modifier = Modifier.semantics { contentDescription = if (loading) "Finding GitHub profile" else "Find my profile" },
                 loading = loading,
                 enabled = name.isNotBlank(),
             )
         },
     )
 }
-
-/** A profile-link example that remains readable at large font sizes. */
-@Composable
-private fun ProfileLinkExample() {
-    Text(
-        "For example: github.com/username",
-        style = MaterialTheme.typography.bodyMedium,
-        color = AppTheme.colors.textSecondary,
-    )
-}
-
-// ------------------------------------------------------------------ step 3: confirm
 
 @Composable
 private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () -> Unit, onDone: () -> Unit) {
@@ -600,7 +400,7 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
         content = {
             Spacer(Modifier.height(16.dp))
             Text(
-                if (changingAccount || hasWidget) "Confirm your profile" else "Make it your home screen",
+                "Confirm your GitHub profile",
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppTheme.colors.textPrimary,
                 modifier = Modifier.semantics { heading() },
@@ -685,13 +485,9 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
                 }
                 else -> {
                     PrimaryButton("Add to home screen", onClick = {
-                        if (WidgetPinning.isSupported(context)) {
-                            // Save first so the new widget shows this graph immediately.
-                            Repository.signIn(lookup)
-                            WidgetPinning.request(context)
-                            onDone()
+                        if (WidgetPinning.request(context, design.layout)) {
+                            finish()
                         } else {
-                            // Saving would close onboarding, so show the steps first.
                             showHelp = true
                         }
                     })
