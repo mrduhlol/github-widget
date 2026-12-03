@@ -1,7 +1,10 @@
 package com.example.githubwidget.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -26,7 +29,13 @@ class AccountRefreshTest {
     private val original = Contributions("octocat", 1, emptyList())
 
     @Before fun initRepository() {
-        Repository.init(ApplicationProvider.getApplicationContext())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        try {
+            WorkManager.getInstance(context)
+        } catch (_: IllegalStateException) {
+            WorkManager.initialize(context, Configuration.Builder().build())
+        }
+        Repository.init(context)
     }
 
     @Test fun sameUsernameSignInDiscardsAnInFlightAvatarAndGraph() = runBlocking {
