@@ -12,8 +12,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
@@ -23,7 +27,10 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import com.example.githubwidget.data.Repository
+import com.example.githubwidget.design.Palettes
 
 /**
  * Extra colors Material doesn't have slots for. Read them with
@@ -78,15 +85,23 @@ private val DarkExtra = ExtraColors(
     isDark = true,
 )
 
-private fun scheme(x: ExtraColors): ColorScheme {
+private fun scheme(x: ExtraColors, accent: Color?): ColorScheme {
     val base = if (x.isDark) darkColorScheme() else lightColorScheme()
-    val primary = if (x.isDark) Color(0xFF3FB950) else Color(0xFF1A7F37)
-    val onPrimary = if (x.isDark) Color(0xFF0C0E10) else Color.White
+    val primaryContainer = accent?.let { lerp(x.card, it, if (x.isDark) .16f else .13f) }
+        ?: if (x.isDark) Color(0xFF033A16) else Color(0xFFDAFBE1)
+    val primary = accent?.let {
+        val contrastSurface = listOf(x.raised, primaryContainer).let { surfaces ->
+            if (x.isDark) surfaces.maxBy { ColorUtils.calculateLuminance(it.toArgb()) }
+            else surfaces.minBy { ColorUtils.calculateLuminance(it.toArgb()) }
+        }
+        readableAccent(it, contrastSurface, x.isDark)
+    } ?: x.success
+    val onPrimary = if (x.isDark) x.canvas else Color.White
     return base.copy(
         primary = primary,
         onPrimary = onPrimary,
-        primaryContainer = if (x.isDark) Color(0xFF033A16) else Color(0xFFDAFBE1),
-        onPrimaryContainer = if (x.isDark) Color(0xFFCFF7D3) else Color(0xFF1F2328),
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = if (accent != null) x.textPrimary else if (x.isDark) Color(0xFFCFF7D3) else Color(0xFF1F2328),
         secondary = primary,
         onSecondary = onPrimary,
         secondaryContainer = x.raised,
@@ -107,7 +122,23 @@ private fun scheme(x: ExtraColors): ColorScheme {
         error = x.danger,
         inverseSurface = x.textPrimary,
         inverseOnSurface = x.card,
+        surfaceTint = primary,
     )
+}
+
+private fun readableAccent(accent: Color, surface: Color, dark: Boolean): Color {
+    val background = surface.toArgb()
+    val source = accent.toArgb()
+    if (ColorUtils.calculateContrast(source, background) >= 4.5) return accent
+    val endpoint = if (dark) Color.White else Color.Black
+    var low = 0
+    var high = 255
+    while (low < high) {
+        val middle = (low + high) / 2
+        val candidate = ColorUtils.blendARGB(source, endpoint.toArgb(), middle / 255f)
+        if (ColorUtils.calculateContrast(candidate, background) >= 4.5) high = middle else low = middle + 1
+    }
+    return Color(ColorUtils.blendARGB(source, endpoint.toArgb(), high / 255f))
 }
 
 private val systemSans = FontFamily.SansSerif
@@ -143,8 +174,21 @@ object AppTheme {
 
 @Composable
 fun GhTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val extra = if (dark) DarkExtra else LightExtra
     val context = LocalContext.current
+    val design by Repository.design.collectAsState()
+    val palette = Palettes.palette(context, design, dark)
+    val accent = Color(ColorUtils.setAlphaComponent(palette.accent, 255)).takeUnless { palette.id == Palettes.DEFAULT_ID }
+    val base = if (dark) DarkExtra else LightExtra
+    val extra = remember(base, accent) {
+        if (accent == null) base else base.copy(
+            canvas = lerp(base.canvas, accent, if (dark) .08f else .04f),
+            card = lerp(base.card, accent, if (dark) .10f else .05f),
+            raised = lerp(base.raised, accent, if (dark) .10f else .06f),
+            hairline = lerp(base.hairline, accent, .19f),
+            textSecondary = lerp(base.textSecondary, accent, if (dark) .12f else .06f),
+        )
+    }
+    val colorScheme = remember(extra, accent) { scheme(extra, accent) }
     val display = remember(context) {
         val asset = "fonts/SpaceGrotesk-Variable.ttf"
         fun face(weight: FontWeight) = Font(
@@ -171,6 +215,6 @@ fun GhTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Un
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalExtraColors provides extra) {
-        MaterialTheme(colorScheme = scheme(extra), typography = appTypography(display), shapes = AppShapes, content = content)
+        MaterialTheme(colorScheme = colorScheme, typography = appTypography(display), shapes = AppShapes, content = content)
     }
 }
