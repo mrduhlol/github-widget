@@ -20,17 +20,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -127,6 +133,7 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
             Modifier
                 .fillMaxSize()
                 .background(AppTheme.colors.canvas)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
@@ -372,6 +379,12 @@ private fun UsernameStep(
             PrimaryButton(
                 if (loading) "Finding profile…" else "Find my profile",
                 submit,
+                modifier = Modifier.semantics {
+                    if (loading) {
+                        contentDescription = "Finding GitHub profile"
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                },
                 loading = loading,
                 enabled = name.isNotBlank(),
             )
@@ -499,12 +512,7 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
         },
     )
 
-    if (showHelp) {
-        AddWidgetHelpSheet(onDismiss = {
-            showHelp = false
-            finish()
-        })
-    }
+    if (showHelp) AddWidgetHelpSheet(onDismiss = { showHelp = false })
 }
 
 @Composable
