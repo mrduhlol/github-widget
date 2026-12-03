@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -64,20 +66,17 @@ fun AddWidgetHelpSheet(onDismiss: () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppTheme.colors.card,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Text("Add the widget yourself", style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "It takes about 10 seconds:",
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppTheme.colors.textSecondary,
-            )
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        ) {
+            Text("Add a widget manually", style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary)
             Spacer(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Step(1, "Go to your home screen", "Then touch and hold an empty spot until a menu appears.")
+                Step(1, "Open your home screen", "Touch and hold an empty spot until a menu appears.")
                 Step(2, "Tap “Widgets”", "On some phones it's under “Add” or the + button.")
-                Step(3, "Find “GH Widgets”", "Choose Contributions, Streak, Weekly goal or a Profile card, then drop it where you like.")
-                Step(4, "Make it your size", "Touch and hold the widget and drag its edges. It shows more weeks when it's wider.")
+                Step(3, "Find “GH Widgets”", "Choose a widget and place it on your home screen.")
+                Step(4, "Resize if needed", "Touch and hold the widget and drag its resize handles if available.")
             }
             Spacer(Modifier.height(24.dp))
             PrimaryButton("Got it", onDismiss)
