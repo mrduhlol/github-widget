@@ -357,7 +357,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 private fun UpdateCheckRow(currentVersion: String?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var checking by rememberSaveable { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
     var available by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var showDialog by rememberSaveable { mutableStateOf(false) }
@@ -376,6 +376,8 @@ private fun UpdateCheckRow(currentVersion: String?) {
             if (checking) return@NavRow
             checking = true
             status = null
+            available = null
+            showDialog = false
             scope.launch {
                 AppUpdate.check(context)
                     .onSuccess { info ->
