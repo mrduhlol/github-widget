@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +38,40 @@ class WidgetSizingTest {
             putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, ArrayList(expected))
         }
         assertEquals(expected, WidgetUpdater.exactSizes(options))
+    }
+
+    @Test
+    @Config(qualifiers = "port")
+    fun `size dp selects the exact host size closest to portrait bounds`() {
+        val portrait = SizeF(304f, 176f)
+        val options = bounds().apply {
+            putParcelableArrayList(
+                AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                arrayListOf(SizeF(540f, 90f), portrait, SizeF(460f, 320f)),
+            )
+        }
+
+        assertEquals(portrait, WidgetUpdater.sizeDp(
+            RuntimeEnvironment.getApplication(), options, SizeF(110f, 250f),
+        ))
+    }
+
+    @Test
+    @Config(qualifiers = "land")
+    fun `size dp preserves portrait provider dimensions when host options are missing`() {
+        val context = RuntimeEnvironment.getApplication()
+        val portrait = SizeF(110f, 250f)
+
+        assertEquals(portrait, WidgetUpdater.sizeDp(context, null, portrait))
+        assertEquals(portrait, WidgetUpdater.sizeDp(context, Bundle(), portrait))
+    }
+
+    @Test
+    @Config(qualifiers = "port")
+    fun `size dp uses portrait bounds when exact sizes are missing`() {
+        assertEquals(SizeF(300f, 180f), WidgetUpdater.sizeDp(
+            RuntimeEnvironment.getApplication(), bounds(), SizeF(110f, 250f),
+        ))
     }
 
     @Test
