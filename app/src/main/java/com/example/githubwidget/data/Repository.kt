@@ -181,8 +181,19 @@ object Repository {
     }
 
     /** Fire-and-forget refresh used by the UI (pull to refresh, app open). */
-    fun refreshAsync() {
-        scope.launch { refresh() }
+    fun refreshAsync(includeReviewWidgets: Boolean = false) {
+        scope.launch {
+            if (includeReviewWidgets) refreshWidgets() else refresh()
+        }
+    }
+
+    internal suspend fun refreshWidgets(): Boolean = coroutineScope {
+        val inboxIds = WidgetUpdater.reviewInboxIds(app)
+        if (inboxIds.isNotEmpty()) launch {
+            ReviewInbox.refresh(app, username.value)
+            WidgetUpdater.update(app, inboxIds)
+        }
+        refresh()
     }
 
     /**
