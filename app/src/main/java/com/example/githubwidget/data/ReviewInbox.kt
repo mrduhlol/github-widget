@@ -72,18 +72,27 @@ internal object ReviewInbox {
         return ReviewInboxState(username, results)
     }
 
-    suspend fun refresh(context: Context, username: String) {
+    suspend fun refresh(context: Context, username: String) =
+        refresh(context, username, GitHubApi::fetchReviewRequests)
+
+    internal suspend fun refresh(
+        context: Context,
+        username: String,
+        fetch: (String) -> ReviewResults,
+    ) {
         if (!GitHubApi.isValidUsername(username)) return
         lock.withLock {
             if (Repository.username.value != username) return@withLock
             val previous = cached(context, username)
-            if (!previous.failed && previous.results?.let { System.currentTimeMillis() - it.fetchedAt < MIN_REFRESH_MS } == true) {
+            if (!previous.failed && previous.results?.let {
+                    System.currentTimeMillis() - it.fetchedAt in 0 until MIN_REFRESH_MS
+                } == true) {
                 current.value = previous
                 return@withLock
             }
             current.value = previous
             try {
-                val data = withContext(Dispatchers.IO) { GitHubApi.fetchReviewRequests(username) }
+                val data = withContext(Dispatchers.IO) { fetch(username) }
                 if (Repository.username.value != username) return@withLock
                 val items = JSONArray()
                 data.requests.forEach {
