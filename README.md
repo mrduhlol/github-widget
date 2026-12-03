@@ -12,6 +12,14 @@ Your GitHub contributions, on your Android home screen. Set up with your usernam
   </a>
 </p>
 
+**Latest signed release:** [Download GH-widgets v3.8 for Android](https://github.com/mrduhlol/github-widget/releases/download/v3.8/gh-widgets.apk). Requires Android 8.0 or newer.
+
+1. Download and open `gh-widgets.apk` on your Android device.
+2. Open GH-widgets and enter your public GitHub username.
+3. Follow the app's prompts to add a widget to your home screen.
+
+The redesigned introduction, widget gallery, Stats, and Settings are available in the [development build](https://github.com/mrduhlol/github-widget/actions/runs/47066410095#artifacts).
+
 Choose a widget style, colors, background, and the stats you want to see. Resize it to fit your home screen, explore your activity in the app, or share your year as an image. Your last synced graph stays available offline.
 
 ## New in v3.8
@@ -37,8 +45,6 @@ Choose a widget style, colors, background, and the stats you want to see. Resize
 - Choose which ID card details appear: photo, display name, followers, following, website, and individual public social links. Your username is always shown.
 - Optional Doto dot-matrix numbers, with regular text for small labels.
 - Widgets keep their own type and share the connected profile, colors, font, and visibility settings. Goals count contributions from Monday through Sunday.
-
-Android 8.0 or newer. Open the signed `gh-widgets.apk` to install or update the app.
 
 <p align="center">
   <img src="docs/screenshots/welcome.png" width="240" alt="GH-widgets first-run guide with a labeled example widget" />
