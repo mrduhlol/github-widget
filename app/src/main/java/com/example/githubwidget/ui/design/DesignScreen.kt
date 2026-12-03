@@ -37,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -63,8 +62,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -138,22 +139,15 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
     var profilePanel by rememberSaveable { mutableStateOf("Content") }
     var previewSize by rememberSaveable(layout, initialSize) { mutableStateOf(initialSize) }
     val widgetKinds = editorWidgetKinds(layout, previewSize)
-    fun isPlaced() = android.appwidget.AppWidgetManager.getInstance(context)
-        .let { manager -> widgetKinds.any { manager.getAppWidgetIds(it.component(context)).isNotEmpty() } }
-    var hasWidget by remember(widgetKinds) { mutableStateOf(isPlaced()) }
+    val placedCounts = rememberPlacedWidgetCounts()
+    val hasWidget = widgetKinds.any { (placedCounts[it] ?: 0) > 0 }
+    val totalPlaced = placedCounts.values.sum()
     var showHelp by remember { mutableStateOf(false) }
     var pickingColor by remember { mutableStateOf(false) }
     val isProfile = layout == WidgetLayout.PROFILE
 
-    // Re-check when coming back from the home screen (the user may have just added one).
-    LifecycleResumeEffect(widgetKinds) {
-        hasWidget = isPlaced()
-        onPauseOrDispose { }
-    }
-
     fun update(t: (WidgetDesign) -> WidgetDesign) = Repository.updateDesign { t(it.copy(layout = layout)) }
     fun addWidget() {
-        update { it }
         if (!WidgetPinning.request(context, layout, previewSize == PreviewSize.PORTRAIT)) showHelp = true
     }
 
@@ -175,6 +169,8 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                 Spacer(Modifier.height(4.dp))
                 Text(layout.description, style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary)
+                Spacer(Modifier.height(12.dp))
+                AddWidgetCard(totalPlaced, hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
                 Spacer(Modifier.height(20.dp))
                 val previewMaxWidth = when (previewSize) {
                     PreviewSize.SMALL -> 226.dp
@@ -226,10 +222,6 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                     onSelect = { previewSize = it },
                 )
             }
-        }
-        // ---------------------------------------------------------- controls
-        item {
-            AddWidgetCard(hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
         }
         if (design.layout == WidgetLayout.PROFILE) {
             item { SegmentedChoice(listOf("Content", "Appearance"), profilePanel, { it }, { profilePanel = it }) }
@@ -381,31 +373,42 @@ internal fun editorWidgetKinds(layout: WidgetLayout, previewSize: PreviewSize): 
 // ------------------------------------------------------------------ add widget
 
 @Composable
-private fun AddWidgetCard(hasWidget: Boolean, onAdd: () -> Unit, onHelp: () -> Unit) {
-    if (!hasWidget) {
-        Column {
-            PrimaryButton("Add to home screen", onAdd, icon = Icons.Rounded.Add)
-            TextButton(onClick = onHelp, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("How do I add a widget?", color = AppTheme.colors.textSecondary)
-            }
-        }
-    } else {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = AppTheme.colors.success.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, AppTheme.colors.success.copy(alpha = 0.25f)),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CheckCircle, null, tint = AppTheme.colors.success, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Your widget is on your home screen",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onAdd) { Text("Add another") }
-            }
+private fun rememberPlacedWidgetCounts(): Map<WidgetKind, Int> {
+    val context = LocalContext.current
+    val revision by WidgetPinning.placementChanges.collectAsState()
+    val manager = remember(context) { android.appwidget.AppWidgetManager.getInstance(context) }
+    fun readCounts() = WidgetKind.entries.associateWith { manager.getAppWidgetIds(it.component(context)).size }
+    var counts by remember(context) { mutableStateOf(readCounts()) }
+    LaunchedEffect(context, revision) { counts = readCounts() }
+    LifecycleResumeEffect(context) {
+        counts = readCounts()
+        onPauseOrDispose { }
+    }
+    return counts
+}
+
+private fun placedWidgetLabel(count: Int) = when (count) {
+    0 -> "No GH Widgets on your home screen"
+    1 -> "1 GH Widget on your home screen"
+    else -> "$count GH Widgets on your home screen"
+}
+
+@Composable
+private fun AddWidgetCard(totalPlaced: Int, hasWidget: Boolean, onAdd: () -> Unit, onHelp: () -> Unit) {
+    Column {
+        PrimaryButton(
+            if (hasWidget) "Add another widget" else "Add to home screen",
+            onAdd,
+            icon = Icons.Rounded.Add,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                placedWidgetLabel(totalPlaced),
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppTheme.colors.textSecondary,
+            )
+            TextButton(onClick = onHelp) { Text("Manual setup") }
         }
     }
 }
@@ -512,6 +515,7 @@ private fun Cell(c: Color) {
 @Composable
 internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
     val context = LocalContext.current
+    val totalPlaced = rememberPlacedWidgetCounts().values.sum()
     val design by Repository.design.collectAsState()
     val realData by Repository.data.collectAsState()
     val avatar by Repository.avatar.collectAsState()
@@ -551,6 +555,11 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                 )
                 Text(
                     "Choose a widget to customize.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Text(
+                    placedWidgetLabel(totalPlaced),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
