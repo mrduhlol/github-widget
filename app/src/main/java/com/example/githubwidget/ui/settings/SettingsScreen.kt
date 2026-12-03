@@ -180,7 +180,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Your widget updates automatically. Opening the app always gets the latest.",
+                    "Widgets update automatically. Use Refresh now to check for new activity.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -197,7 +197,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                         failed != null -> failed.message
                         else -> lastUpdated(data?.fetchedAt, now)
                     },
-                    onClick = { if (!loading) Repository.refreshAsync() },
+                    onClick = { if (!loading) Repository.refreshAsync(includeReviewWidgets = true) },
                     trailing = if (loading) {
                         {
                             CircularProgressIndicator(
