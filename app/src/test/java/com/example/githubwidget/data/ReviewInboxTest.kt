@@ -82,4 +82,25 @@ class ReviewInboxTest {
         assertEquals(7, ReviewInbox.cached(context, "octocat").results!!.total)
         assertEquals(7, JSONObject(preferences.getString("results", null)!!).getInt("total_count"))
     }
+
+    @Test fun signingBackIntoSameUsernameDiscardsOldReviewResults() = runBlocking {
+        try {
+            androidx.work.WorkManager.getInstance(context)
+        } catch (_: IllegalStateException) {
+            androidx.work.WorkManager.initialize(context, androidx.work.Configuration.Builder().build())
+        }
+        Repository.init(context)
+        val lookup = Lookup(UserData(Contributions("octocat", 0, emptyList()), null, 0L), null)
+        Repository.signIn(lookup)
+        seed(fetchedAt = 0)
+
+        ReviewInbox.refresh(context, "octocat") {
+            Repository.signOut()
+            Repository.signIn(lookup)
+            ReviewResults(99, emptyList(), System.currentTimeMillis())
+        }
+
+        assertEquals(7, ReviewInbox.cached(context, "octocat").results!!.total)
+        assertEquals(7, JSONObject(preferences.getString("results", null)!!).getInt("total_count"))
+    }
 }
