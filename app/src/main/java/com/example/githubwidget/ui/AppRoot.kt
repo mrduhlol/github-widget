@@ -11,13 +11,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -36,13 +39,17 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -82,13 +89,24 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
     var tab by rememberSaveable { mutableStateOf(if (requestedStats) Tab.STATS else Tab.WIDGET) }
     var widgetDetail by rememberSaveable { mutableStateOf<WidgetLayout?>(null) }
     var widgetPreviewSize by rememberSaveable { mutableStateOf(PreviewSize.WIDE) }
-    BackHandler(tab == Tab.WIDGET && widgetDetail != null && username.isNotBlank() && !changingAccount) { widgetDetail = null }
+    var editorSession by rememberSaveable { mutableStateOf(0) }
+    var pendingOnboardingLink by rememberSaveable { mutableStateOf(false) }
+    val showOnboarding = username.isBlank() || changingAccount
+    val tabState = key(username) { rememberSaveableStateHolder() }
+    val openWidget: (WidgetLayout?, PreviewSize) -> Unit = { layout, size ->
+        tabState.removeState(editorSession)
+        editorSession++
+        widgetDetail = layout
+        widgetPreviewSize = size
+    }
+    BackHandler(enabled = !showOnboarding && (tab != Tab.WIDGET || widgetDetail != null)) {
+        if (tab == Tab.WIDGET) openWidget(null, PreviewSize.WIDE) else tab = Tab.WIDGET
+    }
     LaunchedEffect(widgetOpenRequest) {
         if (widgetOpenRequest > 0) {
             tab = if (requestedStats) Tab.STATS else Tab.WIDGET
-            widgetDetail = requestedLayout
-            widgetPreviewSize = if (requestedPortrait) PreviewSize.PORTRAIT else PreviewSize.WIDE
-            changingAccount = false
+            openWidget(requestedLayout, if (requestedPortrait) PreviewSize.PORTRAIT else PreviewSize.WIDE)
+            pendingOnboardingLink = showOnboarding
         }
     }
 
@@ -112,26 +130,36 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
         }
     }
 
-    val showOnboarding = username.isBlank() || changingAccount
     Crossfade(showOnboarding, label = "root") { onboarding ->
         if (onboarding) {
             OnboardingScreen(
                 changingAccount = changingAccount && username.isNotBlank(),
                 onDone = {
                     changingAccount = false
-                    tab = Tab.WIDGET
+                    if (!pendingOnboardingLink) tab = Tab.WIDGET
+                    pendingOnboardingLink = false
                 },
-                onCancel = { changingAccount = false },
+                onCancel = {
+                    changingAccount = false
+                    pendingOnboardingLink = false
+                },
             )
         } else {
-            MainTabs(tab, onTab = {
-                if (it == Tab.WIDGET && tab == Tab.WIDGET) widgetDetail = null
-                tab = it
-            }, onChangeAccount = { changingAccount = true }, widgetDetail = widgetDetail,
-                widgetPreviewSize = widgetPreviewSize, onWidgetDetail = { layout, size ->
-                    widgetDetail = layout
-                    widgetPreviewSize = size
-                })
+            MainTabs(
+                tab = tab,
+                onTab = {
+                    if (it == Tab.WIDGET && tab == Tab.WIDGET && widgetDetail != null) {
+                        openWidget(null, PreviewSize.WIDE)
+                    }
+                    tab = it
+                },
+                onChangeAccount = { changingAccount = true },
+                tabState = tabState,
+                editorSession = editorSession,
+                widgetDetail = widgetDetail,
+                widgetPreviewSize = widgetPreviewSize,
+                onWidgetDetail = openWidget,
+            )
         }
     }
 
@@ -194,67 +222,68 @@ private fun MainTabs(
     tab: Tab,
     onTab: (Tab) -> Unit,
     onChangeAccount: () -> Unit,
+    tabState: SaveableStateHolder,
+    editorSession: Int,
     widgetDetail: WidgetLayout?,
     widgetPreviewSize: PreviewSize,
     onWidgetDetail: (WidgetLayout?, PreviewSize) -> Unit,
 ) {
-    // Back from Stats/Settings goes to the Widget tab before leaving the app.
-    BackHandler(enabled = tab != Tab.WIDGET) { onTab(Tab.WIDGET) }
+    val colors = AppTheme.colors
+    val accent = MaterialTheme.colorScheme.primary
+    val selection = MaterialTheme.colorScheme.primaryContainer
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-            containerColor = AppTheme.colors.canvas,
+            containerColor = colors.canvas,
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(containerColor = AppTheme.colors.card, tonalElevation = 0.dp) {
-                        Tab.entries.forEach { destination ->
-                            NavigationBarItem(
-                                selected = destination == tab,
-                                onClick = { onTab(destination) },
-                                icon = { Icon(destination.icon, contentDescription = null) },
-                                label = {
-                                    Text(destination.label, style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (destination == tab) FontWeight.SemiBold else FontWeight.Normal)
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = AppTheme.colors.textPrimary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    unselectedIconColor = AppTheme.colors.textSecondary,
-                                    unselectedTextColor = AppTheme.colors.textSecondary,
-                                ),
-                            )
+                    Column {
+                        HorizontalDivider(color = colors.hairline)
+                        NavigationBar(containerColor = colors.card, tonalElevation = 0.dp) {
+                            Tab.entries.forEach { destination ->
+                                NavigationBarItem(
+                                    selected = destination == tab,
+                                    onClick = { onTab(destination) },
+                                    icon = { Icon(destination.icon, contentDescription = null) },
+                                    label = { DestinationLabel(destination, destination == tab) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = accent,
+                                        selectedTextColor = accent,
+                                        indicatorColor = selection,
+                                        unselectedIconColor = colors.textSecondary,
+                                        unselectedTextColor = colors.textSecondary,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
             },
         ) { padding ->
-            Row(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (useRail) {
                     NavigationRail(
-                        modifier = Modifier.statusBarsPadding(),
-                        containerColor = AppTheme.colors.canvas,
+                        containerColor = colors.card,
+                        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                     ) {
                         Tab.entries.forEach { destination ->
                             NavigationRailItem(
                                 selected = destination == tab,
                                 onClick = { onTab(destination) },
                                 icon = { Icon(destination.icon, contentDescription = null) },
-                                label = {
-                                    Text(destination.label, style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (destination == tab) FontWeight.SemiBold else FontWeight.Normal)
-                                },
+                                label = { DestinationLabel(destination, destination == tab) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = AppTheme.colors.textPrimary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    unselectedIconColor = AppTheme.colors.textSecondary,
-                                    unselectedTextColor = AppTheme.colors.textSecondary,
+                                    selectedIconColor = accent,
+                                    selectedTextColor = accent,
+                                    indicatorColor = selection,
+                                    unselectedIconColor = colors.textSecondary,
+                                    unselectedTextColor = colors.textSecondary,
                                 ),
                             )
                         }
                     }
+                    VerticalDivider(Modifier.fillMaxHeight(), color = colors.hairline)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     AnimatedContent(
@@ -263,19 +292,40 @@ private fun MainTabs(
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
                         label = "tab",
                     ) { destination ->
-                        when (destination) {
-                            Tab.WIDGET -> if (widgetDetail == null) {
-                                WidgetCatalog(onOpen = onWidgetDetail)
-                            } else {
-                                DesignScreen(widgetDetail, widgetPreviewSize, onBack = { onWidgetDetail(null, PreviewSize.WIDE) },
-                                    onOpenStats = { onTab(Tab.STATS) })
+                        val stateKey: Any = if (destination == Tab.WIDGET && widgetDetail != null) {
+                            editorSession
+                        } else {
+                            destination.name
+                        }
+                        tabState.SaveableStateProvider(stateKey) {
+                            when (destination) {
+                                Tab.WIDGET -> if (widgetDetail == null) {
+                                    WidgetCatalog(onOpen = onWidgetDetail)
+                                } else {
+                                    DesignScreen(
+                                        widgetDetail,
+                                        widgetPreviewSize,
+                                        onBack = { onWidgetDetail(null, PreviewSize.WIDE) },
+                                        onOpenStats = { onTab(Tab.STATS) },
+                                    )
+                                }
+                                Tab.STATS -> StatsScreen()
+                                Tab.SETTINGS -> SettingsScreen(onChangeAccount = onChangeAccount)
                             }
-                            Tab.STATS -> StatsScreen()
-                            Tab.SETTINGS -> SettingsScreen(onChangeAccount = onChangeAccount)
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DestinationLabel(destination: Tab, selected: Boolean) {
+    Text(
+        text = destination.label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        maxLines = 1,
+    )
 }
