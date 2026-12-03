@@ -12,6 +12,8 @@ import android.os.SystemClock
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import com.example.githubwidget.data.Repository
+import com.example.githubwidget.design.WidgetLayout
+import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.widget.RefreshWorker
 import com.example.githubwidget.widget.WidgetKind
 import com.example.githubwidget.widget.WidgetUpdater
@@ -19,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The home-screen widget. Paints instantly from the local cache, then lets
@@ -37,7 +40,19 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
                 val provider = intent.component ?: return
                 paint(context, refresh = true) {
                     val registered = awaitRegistration(mgr, intArrayOf(id), provider)
-                    if (registered.isNotEmpty()) registered else mgr.getAppWidgetIds(provider)
+                    val pinnedIds = if (registered.isNotEmpty()) registered else mgr.getAppWidgetIds(provider)
+                    val requested = intent.getStringExtra("gh_widget_pin_layout")
+                    val layout = WidgetLayout.entries.firstOrNull { it.name == requested }
+                    if (pinnedIds.isNotEmpty() && layout != null &&
+                        provider == WidgetKind.CONTRIBUTIONS.component(context) &&
+                        WidgetKind.forLayout(layout) == WidgetKind.CONTRIBUTIONS
+                    ) {
+                        withContext(Dispatchers.Main.immediate) {
+                            Repository.init(context)
+                            Repository.updateDesign { it.copy(layout = layout) }
+                        }
+                    }
+                    pinnedIds
                 }
             }
             ACTION_CONTRIBUTION_TAP -> onContributionTap(context, intent)
@@ -109,6 +124,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, ids: IntArray) {
         ids.forEach { pendingTaps.remove(it) }
         WidgetUpdater.forget(context, ids)
+        WidgetPinning.notifyPlacementChanged()
     }
 
     private fun paint(context: Context, refresh: Boolean = false, resolveIds: suspend () -> IntArray) {
@@ -119,6 +135,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
                 if (ids.isEmpty()) return@launch
                 WidgetUpdater.update(context, ids)
                 if (refresh) {
+                    WidgetPinning.notifyPlacementChanged()
                     scheduleRefresh(context, this@ContributionWidgetProvider is ReviewInboxWidgetProvider ||
                         this@ContributionWidgetProvider is StreakWidgetProvider)
                 }
