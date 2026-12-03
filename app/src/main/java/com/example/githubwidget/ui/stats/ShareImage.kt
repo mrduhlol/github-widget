@@ -61,7 +61,7 @@ internal object ShareImage {
             withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "shared").apply { mkdirs() }
                 File(dir, "my-github-year.png").also { f ->
-                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    f.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                     bmp.recycle()
                 }
             }
