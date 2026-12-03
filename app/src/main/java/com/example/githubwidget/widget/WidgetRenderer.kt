@@ -540,9 +540,15 @@ object WidgetRenderer {
                 canvas.drawText(ellipsize(title, t, area.width()), area.left, top + t.textSize, t)
                 canvas.drawText(ellipsize(sub, st, area.width()), area.left, top + t.textSize + dp(6f) + st.textSize, st)
                 top += t.textSize + st.textSize + dp(16f)
-            } else if (placeholder == Placeholder.FAILED && area.height() >= dp(20f)) {
-                canvas.drawText(ellipsize("Couldn't load activity", st, area.width()),
-                    area.left, area.centerY() - (st.ascent() + st.descent()) / 2f, st)
+            } else if (area.height() >= dp(20f)) {
+                val status = when (placeholder) {
+                    Placeholder.LOADING -> "Loading activity…"
+                    Placeholder.FAILED -> "Load failed · tap to retry"
+                    else -> "Tap to set up"
+                }
+                val compact = medium(12f, colors.textPrimary)
+                canvas.drawText(ellipsize(status, compact, area.width()),
+                    area.left, area.centerY() - (compact.ascent() + compact.descent()) / 2f, compact)
                 return
             }
             // A faded sample graph hints at what's coming.
