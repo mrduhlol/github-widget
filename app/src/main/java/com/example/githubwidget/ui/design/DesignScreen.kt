@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -323,6 +324,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                     Field("Target", hint = "${design.weeklyGoal} contributions per week") {
                         Slider(
                             value = design.weeklyGoal.toFloat().coerceIn(1f, 200f),
+                            modifier = Modifier.semantics { contentDescription = "Weekly contribution target" },
                             onValueChange = { value -> update { it.copy(weeklyGoal = value.toInt().coerceIn(1, 200)) } },
                             valueRange = 1f..200f,
                         )
@@ -456,6 +458,7 @@ private fun Swatch(label: String, levels: List<Color>, selected: Boolean, showEd
         Modifier
             .widthIn(min = 72.dp, max = 100.dp)
             .clip(MaterialTheme.shapes.medium)
+            .semantics { if (showEdit) contentDescription = "Choose a custom color" }
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -708,6 +711,7 @@ private fun OpacitySlider(opacity: Int, onChange: (Int) -> Unit) {
     )
     Slider(
         value = local,
+        modifier = Modifier.semantics { contentDescription = "Widget background visibility" },
         onValueChange = {
             local = it
             onChange(it.toInt())
@@ -734,6 +738,11 @@ private fun ReviewInboxSection(inbox: ReviewInboxState) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var refreshing by remember(inbox.username) { mutableStateOf(false) }
+    fun openReviewLink(url: String) {
+        runCatching { uriHandler.openUri(url) }.onFailure {
+            android.widget.Toast.makeText(context, "Couldn't open GitHub", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     SectionCard(title = "Review requests", subtitle = "Open pull requests in public repositories waiting for your review.") {
         val results = inbox.results
         when {
@@ -745,7 +754,7 @@ private fun ReviewInboxSection(inbox: ReviewInboxState) {
             results.requests.isEmpty() -> Text("Open GitHub to see your review requests.")
         }
         results?.requests.orEmpty().forEach { request ->
-            TextButton(onClick = { uriHandler.openUri(request.url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            TextButton(onClick = { openReviewLink(request.url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     Text(request.title)
                     Text("${request.repository} #${request.number}", style = MaterialTheme.typography.bodySmall,
@@ -765,7 +774,7 @@ private fun ReviewInboxSection(inbox: ReviewInboxState) {
                 }
             }, enabled = !refreshing) { Text(if (refreshing) "Refreshing…" else "Refresh") }
             if (results != null && results.total > results.requests.size) {
-                TextButton(onClick = { uriHandler.openUri(GitHubApi.reviewSearchUrl(inbox.username)) }) {
+                TextButton(onClick = { openReviewLink(GitHubApi.reviewSearchUrl(inbox.username)) }) {
                     Text("See all on GitHub")
                 }
             }
