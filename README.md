@@ -8,7 +8,7 @@ Your GitHub contributions, on your Android home screen. Set up with your usernam
 
 <p align="center">
   <a href="https://github.com/mrduhlol/github-widget/releases/latest/download/gh-widgets.apk">
-    <img src="https://img.shields.io/badge/Download-Android_APK-22863A?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Download APK for Android" />
+    <img src="https://img.shields.io/badge/Download-Android_APK-22863A?style=for-the-badge&amp;logo=android&amp;logoColor=white" height="24" alt="Download APK for Android" />
   </a>
 </p>
 
