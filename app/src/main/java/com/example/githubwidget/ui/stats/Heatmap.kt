@@ -206,9 +206,12 @@ internal fun YearHeatmap(
                         .pointerInput(firstWeek, byDate, cellSize, monthRow, selected) {
                             detectTapGestures { pos ->
                                 val step = (cellSize + GAP).toPx()
+                                val cell = cellSize.toPx()
+                                val y = pos.y - monthRow.toPx()
+                                if (y < 0 || pos.x % step >= cell || y % step >= cell) return@detectTapGestures
                                 val col = (pos.x / step).toInt()
-                                val row = ((pos.y - monthRow.toPx()) / step).toInt()
-                                if (pos.y < monthRow.toPx() || col !in 0 until WEEKS || row !in 0..6) return@detectTapGestures
+                                val row = (y / step).toInt()
+                                if (col !in 0 until WEEKS || row !in 0..6) return@detectTapGestures
                                 val date = firstWeek.plusWeeks(col.toLong()).plusDays(row.toLong())
                                 if (date !in byDate) return@detectTapGestures
                                 selected = if (selected == date) null else date
