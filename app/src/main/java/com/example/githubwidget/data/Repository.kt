@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +63,9 @@ object Repository {
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fetchLock = Mutex()
+    private val accountLock = Any()
+    private var accountGeneration = 0L
+    private var cachedAccountGeneration = 0L
     private var widgetJob: Job? = null
 
     private val _username = MutableStateFlow("")
@@ -99,7 +103,9 @@ object Repository {
         _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
         _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
         _data.value = readCache()?.takeIf { it.contributions.username.equals(_username.value, true) }
-        _avatar.value = runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
+        if (_data.value != null) {
+            _avatar.value = runCatching { BitmapFactory.decodeFile(File(app.filesDir, AVATAR_FILE).path) }.getOrNull()
+        }
         initialized = true
     }
 
@@ -145,14 +151,24 @@ object Repository {
     /** Saves a confirmed account and updates every widget right away. */
     fun signIn(lookup: Lookup) {
         val login = lookup.data.contributions.username
-        prefs().edit().putString(KEY_USERNAME, login).apply()
-        _username.value = login
-        _data.value = lookup.data
-        _avatar.value = lookup.avatar
-        _refreshState.value = RefreshState.Idle
+        val generation = synchronized(accountLock) {
+            accountGeneration++
+            prefs().edit().putString(KEY_USERNAME, login).apply()
+            _username.value = login
+            _data.value = lookup.data
+            _avatar.value = lookup.avatar
+            _refreshState.value = RefreshState.Idle
+            accountGeneration
+        }
         scope.launch {
-            writeCache(lookup.data)
-            writeAvatar(lookup.avatar)
+            synchronized<Unit>(accountLock) {
+                if (generation != accountGeneration) return@launch
+                if (cachedAccountGeneration != generation) {
+                    writeAvatar(lookup.avatar)
+                    writeCache(lookup.data)
+                    cachedAccountGeneration = generation
+                }
+            }
             WidgetUpdater.updateAll(app)
         }
         RefreshWorker.schedule(app, _refreshHours.value)
@@ -161,13 +177,21 @@ object Repository {
 
     /** Forgets the account and its cached data. The design is kept. */
     fun signOut() {
-        prefs().edit().remove(KEY_USERNAME).apply()
-        _username.value = ""
-        _data.value = null
-        _avatar.value = null
+        val generation = synchronized(accountLock) {
+            accountGeneration++
+            prefs().edit().remove(KEY_USERNAME).apply()
+            _username.value = ""
+            _data.value = null
+            _avatar.value = null
+            _refreshState.value = RefreshState.Idle
+            accountGeneration
+        }
         scope.launch {
-            File(app.filesDir, CACHE_FILE).delete()
-            File(app.filesDir, AVATAR_FILE).delete()
+            synchronized(accountLock) {
+                if (generation != accountGeneration) return@launch
+                File(app.filesDir, CACHE_FILE).delete()
+                writeAvatar(null)
+            }
             WidgetUpdater.updateAll(app)
         }
     }
@@ -200,45 +224,83 @@ object Repository {
      * Downloads fresh data and repaints the widgets. On failure the old data
      * stays on screen and [refreshState] carries a friendly message.
      */
-    suspend fun refresh(): Boolean = fetchLock.withLock {
-        val name = _username.value
-        if (name.isBlank()) return false
-        _refreshState.value = RefreshState.Loading
+    suspend fun refresh(): Boolean = refresh(
+        GitHubApi::fetchContributions,
+        GitHubApi::fetchProfile,
+        { GitHubApi.fetchAvatar(it) },
+    )
+
+    private data class RefreshAccount(
+        val name: String,
+        val generation: Long,
+        val profile: Profile?,
+        val hasAvatar: Boolean,
+    )
+
+    internal suspend fun refresh(
+        fetchContributions: (String) -> Contributions,
+        fetchProfile: (String) -> Profile,
+        fetchAvatar: (String) -> Bitmap?,
+    ): Boolean = fetchLock.withLock {
+        val account = synchronized(accountLock) {
+            val name = _username.value
+            if (name.isBlank()) return false
+            _refreshState.value = RefreshState.Loading
+            RefreshAccount(name, accountGeneration, _data.value?.profile, _avatar.value != null)
+        }
         try {
-            val c = withContext(Dispatchers.IO) { GitHubApi.fetchContributions(name) }
-            // Re-fetch the profile at most daily; it rarely changes and is rate limited.
-            val old = _data.value
-            val profileFresh = old?.profile != null && System.currentTimeMillis() - old.profile.fetchedAt < 24 * 3_600_000L
-            val profile = if (profileFresh) old?.profile else withContext(Dispatchers.IO) {
-                runCatching { GitHubApi.fetchProfile(name) }.getOrNull()
-            } ?: old?.profile
-            if (!profileFresh && profile != null) {
-                withContext(Dispatchers.IO) { GitHubApi.fetchAvatar(profile.avatarUrl) }?.let {
-                    _avatar.value = it
-                    writeAvatar(it)
+            withContext(Dispatchers.IO) {
+                val contributions = fetchContributions(account.name)
+                val oldProfile = account.profile
+                val profileFresh = oldProfile != null &&
+                    System.currentTimeMillis() - oldProfile.fetchedAt < 24 * 3_600_000L
+                val profile = if (profileFresh) oldProfile else try {
+                    fetchProfile(account.name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    oldProfile
                 }
+                val avatar = profile?.takeIf { !profileFresh || !account.hasAvatar }
+                    ?.let { fetchAvatar(it.avatarUrl) }
+                val fresh = UserData(contributions, profile, System.currentTimeMillis())
+                synchronized(accountLock) {
+                    ensureActive()
+                    if (account.generation != accountGeneration) return@withContext false
+                    if (avatar != null) {
+                        _avatar.value = avatar
+                    }
+                    if (avatar != null || cachedAccountGeneration != account.generation) {
+                        writeAvatar(_avatar.value)
+                    }
+                    writeCache(fresh)
+                    cachedAccountGeneration = account.generation
+                    _data.value = fresh
+                    _refreshState.value = RefreshState.Idle
+                }
+                WidgetUpdater.updateAll(app)
+                true
             }
-            if (_username.value != name) return false // account changed meanwhile
-            val fresh = UserData(c, profile, System.currentTimeMillis())
-            _data.value = fresh
-            writeCache(fresh)
-            _refreshState.value = RefreshState.Idle
-            WidgetUpdater.updateAll(app)
-            true
         } catch (e: CancellationException) {
+            synchronized<Unit>(accountLock) {
+                if (account.generation == accountGeneration) _refreshState.value = RefreshState.Idle
+            }
             throw e
         } catch (e: Exception) {
-            if (_username.value != name) return false
-            _refreshState.value = RefreshState.Failed(
-                (e as? FetchError)?.message ?: FetchError.Offline.message
-            )
-            if (_data.value == null) WidgetUpdater.updateAll(app)
+            val missingData = synchronized(accountLock) {
+                if (account.generation != accountGeneration) return false
+                _refreshState.value = RefreshState.Failed(
+                    (e as? FetchError)?.message ?: FetchError.Offline.message
+                )
+                _data.value == null
+            }
+            if (missingData) WidgetUpdater.updateAll(app)
             else WidgetUpdater.update(app, WidgetUpdater.streakIds(app))
             false
         }
     }
 
-    fun clearError() {
+    fun clearError() = synchronized<Unit>(accountLock) {
         if (_refreshState.value is RefreshState.Failed) _refreshState.value = RefreshState.Idle
     }
 
