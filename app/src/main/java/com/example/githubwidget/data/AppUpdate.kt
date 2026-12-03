@@ -27,7 +27,7 @@ object AppUpdate {
 
     suspend fun check(context: Context): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
-            val current = currentVersion(context) ?: return@runCatching null
+            val current = checkNotNull(currentVersion(context)) { "Installed version is unavailable" }
             val conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 12_000
@@ -41,7 +41,8 @@ object AppUpdate {
                 conn.disconnect()
             }
             val root = JSONObject(body)
-            val latest = root.optString("tag_name").trim().takeIf { it.isNotBlank() } ?: return@runCatching null
+            val latest = root.getString("tag_name").trim()
+            check(latest.isNotBlank()) { "Release version is unavailable" }
             if (!isNewer(latest, current)) return@runCatching null
             val pageUrl = root.optString("html_url").takeIf { it.isNotBlank() }
                 ?: "https://github.com/mrduhlol/github-widget/releases/latest"
