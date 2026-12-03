@@ -136,7 +136,7 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
     }
 
     val info = autoInfo
-    if (showAutoDialog && info != null) {
+    if (!showOnboarding && showAutoDialog && info != null) {
         val current = installedVersion
         AlertDialog(
             onDismissRequest = {
