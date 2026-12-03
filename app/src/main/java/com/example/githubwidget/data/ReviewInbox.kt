@@ -81,19 +81,17 @@ internal object ReviewInbox {
         fetch: (String) -> ReviewResults,
     ) {
         if (!GitHubApi.isValidUsername(username)) return
+        val session = Repository.accountSession(username) ?: return
         lock.withLock {
-            if (Repository.username.value != username) return@withLock
             val previous = cached(context, username)
+            if (!Repository.publishForAccount(username, session) { current.value = previous }) return@withLock
             if (!previous.failed && previous.results?.let {
                     System.currentTimeMillis() - it.fetchedAt in 0 until MIN_REFRESH_MS
                 } == true) {
-                current.value = previous
                 return@withLock
             }
-            current.value = previous
             try {
                 val data = withContext(Dispatchers.IO) { fetch(username) }
-                if (Repository.username.value != username) return@withLock
                 val items = JSONArray()
                 data.requests.forEach {
                     items.put(JSONObject()
@@ -102,12 +100,14 @@ internal object ReviewInbox {
                         .put("created_at", it.openedAt?.toString()))
                 }
                 val json = JSONObject().put("items", items).put("total_count", data.total).put("fetchedAt", data.fetchedAt)
-                prefs(context).edit().putString("username", username).putString("results", json.toString()).apply()
-                current.value = ReviewInboxState(username, data)
+                Repository.publishForAccount(username, session) {
+                    prefs(context).edit().putString("username", username).putString("results", json.toString()).apply()
+                    current.value = ReviewInboxState(username, data)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (Repository.username.value == username) current.value = previous.copy(failed = true)
+                Repository.publishForAccount(username, session) { current.value = previous.copy(failed = true) }
             }
         }
     }
