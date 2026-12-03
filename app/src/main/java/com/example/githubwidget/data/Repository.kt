@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -160,7 +161,7 @@ object Repository {
             accountGeneration
         }
         scope.launch {
-            synchronized(accountLock) {
+            synchronized<Unit>(accountLock) {
                 if (generation != accountGeneration) return@launch
                 if (cachedAccountGeneration != generation) {
                     writeAvatar(lookup.avatar)
@@ -264,6 +265,7 @@ object Repository {
                     ?.let { fetchAvatar(it.avatarUrl) }
                 val fresh = UserData(contributions, profile, System.currentTimeMillis())
                 synchronized(accountLock) {
+                    ensureActive()
                     if (account.generation != accountGeneration) return@withContext false
                     if (avatar != null) {
                         _avatar.value = avatar
@@ -280,7 +282,7 @@ object Repository {
                 true
             }
         } catch (e: CancellationException) {
-            synchronized(accountLock) {
+            synchronized<Unit>(accountLock) {
                 if (account.generation == accountGeneration) _refreshState.value = RefreshState.Idle
             }
             throw e
@@ -298,7 +300,7 @@ object Repository {
         }
     }
 
-    fun clearError() = synchronized(accountLock) {
+    fun clearError() = synchronized<Unit>(accountLock) {
         if (_refreshState.value is RefreshState.Failed) _refreshState.value = RefreshState.Idle
     }
 
