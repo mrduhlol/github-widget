@@ -16,6 +16,7 @@ import com.example.githubwidget.widget.WidgetKind
 import com.example.githubwidget.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -33,9 +34,15 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 val mgr = AppWidgetManager.getInstance(context)
                 val provider = intent.component ?: return
-                val ids = if (mgr.getAppWidgetInfo(id)?.provider == provider) intArrayOf(id)
+                paint(context, refresh = true) {
+                    // Some hosts deliver the callback before the new widget is queryable.
+                    for (waitMs in PIN_REGISTRATION_DELAYS_MS) {
+                        if (mgr.getAppWidgetInfo(id)?.provider == provider) return@paint intArrayOf(id)
+                        delay(waitMs)
+                    }
+                    if (mgr.getAppWidgetInfo(id)?.provider == provider) intArrayOf(id)
                     else mgr.getAppWidgetIds(provider)
-                if (ids.isNotEmpty()) onUpdate(context, mgr, ids)
+                }
             }
             ACTION_CONTRIBUTION_TAP -> onContributionTap(context, intent)
             ACTION_REPLAY -> {
@@ -79,12 +86,12 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
-        paint(context, ids, refresh = true)
+        paint(context, refresh = true) { ids }
     }
 
     /** Redraw at the new size when the user resizes the widget. */
     override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
-        paint(context, intArrayOf(id))
+        paint(context) { intArrayOf(id) }
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
@@ -92,17 +99,16 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
         WidgetUpdater.forget(context, ids)
     }
 
-    private fun paint(context: Context, ids: IntArray, refresh: Boolean = false) {
+    private fun paint(context: Context, refresh: Boolean = false, resolveIds: suspend () -> IntArray) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                try {
-                    if (refresh) {
-                        scheduleRefresh(context, this@ContributionWidgetProvider is ReviewInboxWidgetProvider ||
-                            this@ContributionWidgetProvider is StreakWidgetProvider)
-                    }
-                } finally {
-                    WidgetUpdater.update(context, ids)
+                val ids = resolveIds()
+                if (ids.isEmpty()) return@launch
+                WidgetUpdater.update(context, ids)
+                if (refresh) {
+                    scheduleRefresh(context, this@ContributionWidgetProvider is ReviewInboxWidgetProvider ||
+                        this@ContributionWidgetProvider is StreakWidgetProvider)
                 }
             } finally {
                 pending.finish()
@@ -121,6 +127,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
         internal const val ACTION_PINNED = "com.example.githubwidget.action.PINNED"
         internal const val ACTION_CONTRIBUTION_TAP = "com.example.githubwidget.action.CONTRIBUTION_TAP"
         private const val ACTION_REPLAY = "com.example.githubwidget.action.REPLAY_CONTRIBUTIONS"
+        private val PIN_REGISTRATION_DELAYS_MS = longArrayOf(100, 200, 400, 800)
         private val tapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
         private val pendingTaps = mutableMapOf<Int, Long>()
     }
