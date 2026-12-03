@@ -33,6 +33,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
@@ -69,7 +71,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 /**
  * Top-level navigation:
- *  - no account yet → onboarding (welcome → username → add widget)
+ *  - no account yet → onboarding
  *  - otherwise three tabs: Widget (design), Stats, Settings
  */
 @Composable
@@ -211,7 +213,10 @@ private fun MainTabs(
                                 selected = destination == tab,
                                 onClick = { onTab(destination) },
                                 icon = { Icon(destination.icon, contentDescription = null) },
-                                label = { Text(destination.label, style = MaterialTheme.typography.labelMedium) },
+                                label = {
+                                    Text(destination.label, style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (destination == tab) FontWeight.SemiBold else FontWeight.Normal)
+                                },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = AppTheme.colors.textPrimary,
@@ -236,7 +241,17 @@ private fun MainTabs(
                                 selected = destination == tab,
                                 onClick = { onTab(destination) },
                                 icon = { Icon(destination.icon, contentDescription = null) },
-                                label = { Text(destination.label) },
+                                label = {
+                                    Text(destination.label, style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (destination == tab) FontWeight.SemiBold else FontWeight.Normal)
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = AppTheme.colors.textPrimary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    unselectedIconColor = AppTheme.colors.textSecondary,
+                                    unselectedTextColor = AppTheme.colors.textSecondary,
+                                ),
                             )
                         }
                     }
