@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,17 +50,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.githubwidget.data.Day
 import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.widget.GraphPainter
@@ -76,13 +78,12 @@ import java.util.Locale
 private const val WEEKS = 53
 private val CELL = 13.dp
 private val GAP = 3.dp
-private val MONTH_ROW = 18.dp
-private val DAY_COLUMN = 30.dp
 
 /**
  * A full year of squares, newest week on the right. Scrolls sideways (it starts
  * scrolled to today) and tapping a square tells you about that day.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun YearHeatmap(
     days: List<Day>,
@@ -91,7 +92,7 @@ internal fun YearHeatmap(
     weekStartsMonday: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val today = days.lastOrNull()?.date ?: LocalDate.now()
+    val today = remember(days) { days.maxOfOrNull { it.date } ?: LocalDate.now() }
     val firstWeek = remember(today, weekStartsMonday) {
         GraphPainter.weekStart(today, weekStartsMonday).minusWeeks((WEEKS - 1).toLong())
     }
@@ -103,10 +104,14 @@ internal fun YearHeatmap(
     val tertiary = AppTheme.colors.textTertiary
     val ring = AppTheme.colors.textPrimary
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(color = tertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    val density = LocalDensity.current
+    val locale = Locale.getDefault()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = tertiary)
+    val cellSize = maxOf(CELL, with(density) { measurer.measure("Mg", labelStyle).size.height.toDp() })
+    val monthRow = with(density) { measurer.measure("Mg", labelStyle).size.height.toDp() } + 6.dp
 
     // Month names above the first column of each month, never crowding each other.
-    val monthLayouts = remember(firstWeek, labelStyle) {
+    val monthLayouts = remember(firstWeek, labelStyle, density, locale) {
         val marks = mutableListOf<Pair<Int, String>>()
         var prev = -1
         for (col in 0 until WEEKS) {
@@ -119,7 +124,7 @@ internal fun YearHeatmap(
         if (marks.size > 1 && marks[1].first - marks[0].first < 3) marks.removeAt(0)
         marks.map { (col, label) -> col to measurer.measure(label, labelStyle) }
     }
-    val dayLayouts = remember(weekStartsMonday, labelStyle) {
+    val dayLayouts = remember(weekStartsMonday, labelStyle, density, locale) {
         val rows = if (weekStartsMonday) listOf(0, 2, 4) else listOf(1, 3, 5)
         rows.map { row ->
             val dow = GraphPainter.weekStart(today, weekStartsMonday).plusDays(row.toLong()).dayOfWeek
@@ -128,19 +133,32 @@ internal fun YearHeatmap(
     }
 
     val scroll = rememberScrollState()
-    val gridHeight = MONTH_ROW + CELL * 7 + GAP * 6
-    val gridWidth = CELL * WEEKS + GAP * (WEEKS - 1)
-    val density = LocalDensity.current
+    val dayColumn = with(density) { dayLayouts.maxOf { it.second.size.width }.toDp() } + 8.dp
+    val gridHeight = monthRow + cellSize * 7 + GAP * 6
+    val gridWidth = cellSize * WEEKS + GAP * (WEEKS - 1)
     val scope = rememberCoroutineScope()
     fun scrollOffset(date: LocalDate): Int = with(density) {
         val column = ChronoUnit.WEEKS.between(firstWeek, date).toInt()
         val viewport = gridWidth.roundToPx() - scroll.maxValue
-        (column * (CELL + GAP).toPx() + CELL.toPx() / 2 - viewport / 2).toInt()
+        (column * (cellSize + GAP).toPx() + cellSize.toPx() / 2 - viewport / 2).toInt()
             .coerceIn(0, scroll.maxValue)
     }
-    LaunchedEffect(firstWeek) {
+    LaunchedEffect(firstWeek, gridWidth) {
         val max = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
         scroll.scrollTo(selected?.let { scrollOffset(it) } ?: max)
+    }
+
+    val availableDates = remember(byDate, firstWeek, today) {
+        byDate.keys.filter { it in firstWeek..today }.sorted()
+    }
+    fun selectAdjacent(forward: Boolean): Boolean {
+        val anchor = selected ?: today
+        val date = if (forward) availableDates.firstOrNull { it > anchor }
+            else availableDates.lastOrNull { it < anchor }
+        if (date == null) return false
+        selected = date
+        scope.launch { scroll.animateScrollTo(scrollOffset(date)) }
+        return true
     }
 
     if (choosingDate && days.isNotEmpty()) {
@@ -158,10 +176,10 @@ internal fun YearHeatmap(
         SelectedDayLine(selected, byDate)
         Spacer(Modifier.height(14.dp))
         Row {
-            Canvas(Modifier.width(DAY_COLUMN).height(gridHeight)) {
-                val cell = CELL.toPx()
+            Canvas(Modifier.width(dayColumn).height(gridHeight)) {
+                val cell = cellSize.toPx()
                 val step = cell + GAP.toPx()
-                val top = MONTH_ROW.toPx()
+                val top = monthRow.toPx()
                 dayLayouts.forEach { (row, layout) ->
                     val y = top + row * step + (cell - layout.size.height) / 2f
                     drawText(layout, topLeft = Offset(0f, y))
@@ -174,6 +192,10 @@ internal fun YearHeatmap(
                         .height(gridHeight)
                         .semantics {
                             contentDescription = "Contribution heatmap for the last year"
+                            customActions = listOf(
+                                CustomAccessibilityAction("Previous available day") { selectAdjacent(false) },
+                                CustomAccessibilityAction("Next available day") { selectAdjacent(true) },
+                            )
                             if (days.isNotEmpty()) {
                                 onClick(label = "Find date") {
                                     choosingDate = true
@@ -181,24 +203,29 @@ internal fun YearHeatmap(
                                 }
                             }
                         }
-                        .pointerInput(firstWeek, byDate) {
+                        .pointerInput(firstWeek, byDate, cellSize, monthRow, selected) {
                             detectTapGestures { pos ->
-                                val step = (CELL + GAP).toPx()
+                                val step = (cellSize + GAP).toPx()
                                 val col = (pos.x / step).toInt()
-                                val row = ((pos.y - MONTH_ROW.toPx()) / step).toInt()
-                                if (pos.y < MONTH_ROW.toPx() || col !in 0 until WEEKS || row !in 0..6) return@detectTapGestures
+                                val row = ((pos.y - monthRow.toPx()) / step).toInt()
+                                if (pos.y < monthRow.toPx() || col !in 0 until WEEKS || row !in 0..6) return@detectTapGestures
                                 val date = firstWeek.plusWeeks(col.toLong()).plusDays(row.toLong())
                                 if (date !in byDate) return@detectTapGestures
                                 selected = if (selected == date) null else date
                             }
                         },
                 ) {
-                    val cell = CELL.toPx()
+                    val cell = cellSize.toPx()
                     val step = cell + GAP.toPx()
-                    val top = MONTH_ROW.toPx()
+                    val top = monthRow.toPx()
                     val radius = CornerRadius(cell * radiusFraction)
+                    var labelEnd = -1f
                     monthLayouts.forEach { (col, layout) ->
-                        drawText(layout, topLeft = Offset(col * step, 0f))
+                        val x = col * step
+                        if (x >= labelEnd && x + layout.size.width <= size.width) {
+                            drawText(layout, topLeft = Offset(x, 0f))
+                            labelEnd = x + layout.size.width + GAP.toPx()
+                        }
                     }
                     for (col in 0 until WEEKS) {
                         val start = firstWeek.plusWeeks(col.toLong())
@@ -224,10 +251,11 @@ internal fun YearHeatmap(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
+        FlowRow(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { choosingDate = true }, enabled = days.isNotEmpty()) { Text("Find date") }
-            Legend(levels, radiusFraction)
+            Legend(levels, radiusFraction, Modifier.heightIn(min = 48.dp))
         }
     }
 }
@@ -242,11 +270,11 @@ private fun HeatmapDatePicker(
     onDismiss: () -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val allowed = remember(firstWeek, byDate) {
+    val allowed = remember(firstWeek, last, byDate) {
         object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                 val date = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
-                return !date.isBefore(firstWeek) && date in byDate
+                return date in firstWeek..last && date in byDate
             }
         }
     }
@@ -269,7 +297,7 @@ private fun HeatmapDatePicker(
 
 @Composable
 private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
-    val formatter = remember { DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()) }
+    val formatter = remember { DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy", Locale.getDefault()) }
     val numbers = remember { NumberFormat.getIntegerInstance() }
     AnimatedContent(
         targetState = selected,
@@ -290,7 +318,7 @@ private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
                 1 -> "1 contribution"
                 else -> "${numbers.format(count)} contributions"
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     date.format(formatter),
                     style = MaterialTheme.typography.bodyMedium,
@@ -298,7 +326,7 @@ private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
                     color = AppTheme.colors.textPrimary,
                 )
                 Text(
-                    "  ·  $what",
+                    what,
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -310,7 +338,7 @@ private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
 @Composable
 private fun Legend(levels: List<Color>, radiusFraction: Float, modifier: Modifier = Modifier) {
     Row(
-        modifier.clearAndSetSemantics { contentDescription = "Lighter squares mean fewer contributions, darker squares mean more." },
+        modifier.clearAndSetSemantics { contentDescription = "Contribution intensity, from fewer on the left to more on the right." },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
