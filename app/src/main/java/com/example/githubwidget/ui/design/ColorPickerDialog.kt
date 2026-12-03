@@ -2,13 +2,8 @@ package com.example.githubwidget.ui.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,9 +11,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,18 +32,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.ui.theme.AppTheme
+import kotlin.math.roundToInt
 
 private val quickColors = listOf(
     0xFF39D353, 0xFF2DA44E, 0xFF14B8A6, 0xFF06B6D4, 0xFF3B82F6, 0xFF6366F1,
@@ -45,15 +51,20 @@ private val quickColors = listOf(
     0xFFF59E0B, 0xFFEAB308, 0xFF84CC16, 0xFFA3A3A3,
 ).map { it.toInt() }
 
-/** Simple color chooser: a row of quick picks plus hue and brightness sliders. */
+private fun hsvColor(hue: Float, saturation: Float, brightness: Float) =
+    Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
+
+private fun colorHex(color: Int) = "#%06X".format(color and 0xFFFFFF)
+
+/** Full-range HSV controls with Material slider keyboard and accessibility support. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorPickerDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) } }
-    var hue by remember { mutableFloatStateOf(hsv[0]) }
-    var sat by remember { mutableFloatStateOf(hsv[1].coerceAtLeast(0.15f)) }
-    var value by remember { mutableFloatStateOf(hsv[2].coerceAtLeast(0.35f)) }
-    val color = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+    val hsv = remember(initial) { FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) } }
+    var hue by remember(initial) { mutableFloatStateOf(hsv[0]) }
+    var sat by remember(initial) { mutableFloatStateOf(hsv[1]) }
+    var value by remember(initial) { mutableFloatStateOf(hsv[2]) }
+    val color = hsvColor(hue, sat, value)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -61,49 +72,58 @@ fun ColorPickerDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text("Pick a color", style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Box(
-                    Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).background(color),
+                    Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium)
+                        .background(color).border(1.dp, AppTheme.colors.textSecondary, MaterialTheme.shapes.medium),
+                )
+                Text(
+                    "Selected color: ${colorHex(color.toArgb())}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppTheme.colors.textPrimary,
                 )
                 Spacer(Modifier.height(16.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     quickColors.forEach { c ->
+                        val selected = color.toArgb() == c
                         Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(c))
-                                .clickable {
+                            Modifier.size(48.dp).clip(CircleShape).background(Color(c))
+                                .border(2.dp, AppTheme.colors.textSecondary, CircleShape)
+                                .semantics { contentDescription = "Preset ${colorHex(c)}" }
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                     val h = FloatArray(3)
                                     android.graphics.Color.colorToHSV(c, h)
                                     hue = h[0]; sat = h[1]; value = h[2]
-                                },
-                        )
+                                }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    Icons.Default.Check, contentDescription = null,
+                                    tint = if (Color(c).luminance() > 0.179f) Color.Black else Color.White,
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text("Color", style = MaterialTheme.typography.labelMedium, color = AppTheme.colors.textSecondary)
-                Spacer(Modifier.height(8.dp))
-                GradientSlider(
-                    fraction = hue / 360f,
-                    brush = Brush.horizontalGradient(
-                        (0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 0.85f, 1f))) },
-                    ),
-                    thumb = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.85f, 1f))),
+                ColorSlider(
+                    label = "Hue", valueLabel = "${hue.roundToInt()} degrees", fraction = hue / 360f,
+                    colors = (0..6).map { hsvColor(it * 60f, 1f, 1f) },
+                    thumb = hsvColor(hue, 1f, 1f),
                 ) { hue = it * 360f }
                 Spacer(Modifier.height(16.dp))
-                Text("Brightness", style = MaterialTheme.typography.labelMedium, color = AppTheme.colors.textSecondary)
-                Spacer(Modifier.height(8.dp))
-                GradientSlider(
-                    fraction = (value - 0.35f) / 0.65f,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 0.35f))),
-                            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 1f))),
-                        ),
-                    ),
+                ColorSlider(
+                    label = "Saturation", valueLabel = "${(sat * 100).roundToInt()} percent", fraction = sat,
+                    colors = listOf(hsvColor(hue, 0f, value), hsvColor(hue, 1f, value)),
                     thumb = color,
-                ) { value = 0.35f + it * 0.65f }
+                ) { sat = it }
+                Spacer(Modifier.height(16.dp))
+                ColorSlider(
+                    label = "Brightness", valueLabel = "${(value * 100).roundToInt()} percent", fraction = value,
+                    colors = listOf(hsvColor(hue, sat, 0f), hsvColor(hue, sat, 1f)),
+                    thumb = color,
+                ) { value = it }
             }
         },
         confirmButton = { TextButton(onClick = { onPick(color.toArgb()) }) { Text("Use color", color = MaterialTheme.colorScheme.primary) } },
@@ -111,30 +131,31 @@ fun ColorPickerDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GradientSlider(fraction: Float, brush: Brush, thumb: Color, onChange: (Float) -> Unit) {
-    val thumbSize = 28.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.CenterStart) {
-        val density = LocalDensity.current
-        val thumbPx = with(density) { thumbSize.toPx() }
-        val trackPx = constraints.maxWidth - thumbPx
-        fun update(x: Float) = onChange(((x - thumbPx / 2) / trackPx).coerceIn(0f, 1f))
-        Box(
-            Modifier
-                .matchParentSize()
-                .pointerInput(trackPx) { detectTapGestures { update(it.x) } }
-                .pointerInput(trackPx) { detectDragGestures { change, _ -> update(change.position.x) } },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(brush))
+private fun ColorSlider(
+    label: String,
+    valueLabel: String,
+    fraction: Float,
+    colors: List<Color>,
+    thumb: Color,
+    onChange: (Float) -> Unit,
+) {
+    Text("$label: $valueLabel", style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.textPrimary)
+    Slider(
+        value = fraction,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = label
+            stateDescription = valueLabel
+        },
+        colors = SliderDefaults.colors(thumbColor = thumb),
+        track = {
             Box(
-                Modifier
-                    .offset { IntOffset((fraction.coerceIn(0f, 1f) * trackPx).roundToInt(), 0) }
-                    .size(thumbSize)
-                    .clip(CircleShape)
-                    .background(thumb)
-                    .border(3.dp, AppTheme.colors.card, CircleShape),
+                Modifier.fillMaxWidth().height(14.dp).clip(CircleShape)
+                    .background(Brush.horizontalGradient(colors))
+                    .border(1.dp, AppTheme.colors.textSecondary, CircleShape),
             )
-        }
-    }
+        },
+    )
 }
