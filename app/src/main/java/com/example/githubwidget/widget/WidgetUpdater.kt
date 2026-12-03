@@ -69,7 +69,21 @@ object WidgetUpdater {
                 synchronized(renderLock) {
                     val density = context.resources.displayMetrics.density
                     val fallback = SizeF(info.minWidth / density, info.minHeight / density)
-                    mgr.updateAppWidget(id, build(context, id, mgr.getAppWidgetOptions(id), drawn, kind, fallback = fallback))
+                    val options = mgr.getAppWidgetOptions(id)
+                    try {
+                        mgr.updateAppWidget(id, build(context, id, options, drawn, kind, fallback = fallback))
+                    } catch (error: RuntimeException) {
+                        // Some launchers reject updates containing several full-size bitmaps.
+                        Log.w("GHWidget", "Retrying widget $id with one compact layout", error)
+                        val size = normalizeHostSize(
+                            legacySize(options, isLandscape(context), fallback),
+                            context.resources.displayMetrics.widthPixels / density,
+                            context.resources.displayMetrics.heightPixels / density,
+                            density,
+                            isLandscape(context),
+                        )
+                        mgr.updateAppWidget(id, buildSize(context, id, size, drawn, 80_000, kind, null))
+                    }
                     activeReplays.remove(id)
                     markDrawn(context, id)
                 }
