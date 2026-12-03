@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.ContributionWidgetProvider
 import com.example.githubwidget.ui.theme.AppTheme
+import java.util.UUID
 
 object WidgetPinning {
     /** True when the launcher can add the widget for us with one tap. */
@@ -39,17 +41,22 @@ object WidgetPinning {
 
     /**
      * Asks the launcher to place the widget. The launcher shows its own
-     * confirmation. Returns false when unsupported — show [AddWidgetHelpSheet].
+     * confirmation. Returns false when unsupported or the request fails — show [AddWidgetHelpSheet].
+     * A true result means the request was accepted, not that the user placed a widget.
      */
     fun request(context: Context, layout: com.example.githubwidget.design.WidgetLayout = com.example.githubwidget.data.Repository.design.value.layout, portrait: Boolean = false): Boolean {
         val mgr = AppWidgetManager.getInstance(context)
         if (!mgr.isRequestPinAppWidgetSupported) return false
         return runCatching {
             val provider = com.example.githubwidget.widget.WidgetKind.forLayout(layout, portrait).component(context)
-            // The launcher fills in the ID so we can paint as soon as pinning succeeds.
+            // Extras don't distinguish PendingIntents. Give each request its own identity so
+            // completing one pin doesn't consume another request's one-shot callback.
+            // Mutable only so the launcher can fill in EXTRA_APPWIDGET_ID on success.
             val onPinned = PendingIntent.getBroadcast(
                 context, 0,
-                Intent(ContributionWidgetProvider.ACTION_PINNED).setComponent(provider),
+                Intent(ContributionWidgetProvider.ACTION_PINNED)
+                    .setComponent(provider)
+                    .setData(Uri.parse("gh-widgets://pin/${UUID.randomUUID()}")),
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT,
             )
             mgr.requestPinAppWidget(provider, null, onPinned)
