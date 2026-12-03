@@ -32,9 +32,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.ContributionWidgetProvider
 import com.example.githubwidget.ui.theme.AppTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 object WidgetPinning {
+    private val placementRevision = MutableStateFlow(0)
+    internal val placementChanges = placementRevision.asStateFlow()
+
+    internal fun notifyPlacementChanged() {
+        placementRevision.update { it + 1 }
+    }
+
     /** True when the launcher can add the widget for us with one tap. */
     fun isSupported(context: Context): Boolean =
         AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
@@ -56,6 +66,7 @@ object WidgetPinning {
                 context, 0,
                 Intent(ContributionWidgetProvider.ACTION_PINNED)
                     .setComponent(provider)
+                    .putExtra("gh_widget_pin_layout", layout.name)
                     .setData(Uri.parse("gh-widgets://pin/${UUID.randomUUID()}")),
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT,
             )
