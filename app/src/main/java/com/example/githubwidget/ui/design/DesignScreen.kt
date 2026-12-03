@@ -33,6 +33,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -526,77 +527,117 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
             }
         }
     }
-    val minTileWidth = 144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val colors = MaterialTheme.colorScheme
+    val minTileWidth = 156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = minTileWidth),
-        modifier = Modifier.fillMaxSize().background(AppTheme.colors.canvas).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Widgets", style = MaterialTheme.typography.headlineMedium, color = AppTheme.colors.textPrimary)
-                Text("Choose a widget to preview and customize.", style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.textSecondary)
+                Text(
+                    "Widgets",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "Choose a widget to customize.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
         for ((title, widgets) in sections) {
             item(key = title, span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppTheme.colors.textSecondary,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(Modifier.weight(1f).height(1.dp).background(AppTheme.colors.hairline))
-                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onBackground,
+                    modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+                )
             }
             gridItems(widgets, key = { (layout, size) -> "${layout.name}-${size.name}" }) { (layout, size) ->
-                val portrait = size == PreviewSize.PORTRAIT
-                val shape = MaterialTheme.shapes.medium
-                val thumbnailModifier = Modifier.widthIn(max = size.widthDp.dp).fillMaxWidth()
-                    .aspectRatio(size.widthDp / size.heightDp).clip(shape)
-                Column(
-                    Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button) { onOpen(layout, size) },
-                ) {
-                    val example = if (layout.isWeeklyGoal) SampleData.weeklyGoalThumbnail else null
-                    val previewDesign = design.copy(
-                        layout = layout,
-                        weeklyGoal = if (example != null) SampleData.WEEKLY_GOAL_THUMBNAIL_TARGET else design.weeklyGoal,
-                    )
+                val example = if (layout.isWeeklyGoal) SampleData.weeklyGoalThumbnail else null
+                val previewDesign = design.copy(
+                    layout = layout,
+                    weeklyGoal = if (example != null) SampleData.WEEKLY_GOAL_THUMBNAIL_TARGET else design.weeklyGoal,
+                )
+                val sampleLabel = when {
+                    layout.hasReviewColors -> "Example pull requests"
+                    example != null -> "Example week"
+                    realData == null && !layout.isReviewWidget -> "Example data"
+                    else -> null
+                }
+                WidgetCatalogTile(layout, size, sampleLabel, onClick = { onOpen(layout, size) }) {
                     WidgetPreview(
                         previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
-                        modifier = thumbnailModifier,
+                        modifier = Modifier.fillMaxSize(),
                         inbox = when {
                             layout.hasReviewColors -> ReviewCardPainter.example
                             layout.isReviewWidget -> inbox?.takeIf { it.username == username } ?: cachedInbox
                             else -> null
                         },
-                        contentDescription = when {
-                            layout.hasReviewColors -> "Example pull requests"
-                            example != null -> "Example week"
-                            else -> null
-                        },
+                        contentDescription = null,
                         weeklyGoalPreviewDate = example?.contributions?.days?.lastOrNull()?.date,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetCatalogTile(
+    layout: WidgetLayout,
+    size: PreviewSize,
+    sampleLabel: String?,
+    onClick: () -> Unit,
+    preview: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val portrait = size == PreviewSize.PORTRAIT
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+        Column(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Customize", onClick = onClick),
+        ) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1.5f)
+                    .background(colors.surfaceContainerHighest)
+                    .padding(8.dp),
+            ) {
+                preview()
+            }
+            Column(
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         if (portrait) "Portrait profile" else layout.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AppTheme.colors.textPrimary,
-                        modifier = Modifier.padding(start = 2.dp, top = 8.dp, end = 2.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        if (portrait) "Your GitHub ID in a vertical layout" else layout.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppTheme.colors.textSecondary,
-                        modifier = Modifier.padding(start = 2.dp, top = 2.dp, end = 2.dp, bottom = 4.dp),
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp),
                     )
+                }
+                Text(
+                    if (portrait) "Your GitHub ID in a vertical layout" else layout.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                if (sampleLabel != null) {
+                    Text(sampleLabel, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }
