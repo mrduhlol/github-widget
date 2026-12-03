@@ -227,46 +227,58 @@ private fun AppIntroduction() {
             Icon(
                 AppIcons.Octocat,
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 "GH Widgets",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = AppTheme.colors.textPrimary,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
         Text(
-            "GitHub on your home screen",
+            "Your GitHub year,\nat a glance.",
             style = MaterialTheme.typography.displaySmall,
             fontFamily = numberFontFamily(context, NumberFont.SPACE_GROTESK),
             color = AppTheme.colors.textPrimary,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            "See your contribution graph at a glance. All you need is your GitHub username.",
+            "A living record of your contributions, right on your home screen.",
             style = MaterialTheme.typography.bodyLarge,
             color = AppTheme.colors.textSecondary,
         )
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.widthIn(max = 320.dp)) {
-            WallpaperBackdrop {
-                WidgetPreview(
-                    design = WidgetDesign(layout = WidgetLayout.CLASSIC),
-                    data = SampleData.userData,
-                    avatar = null,
-                    widthDp = 320f,
-                    heightDp = 160f,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentDescription = "Example GitHub contribution widget",
+        Spacer(Modifier.height(20.dp))
+        Surface(
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = AppTheme.colors.raised,
+            border = BorderStroke(1.dp, AppTheme.colors.hairline),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                WallpaperBackdrop {
+                    WidgetPreview(
+                        design = WidgetDesign(layout = WidgetLayout.CLASSIC),
+                        data = SampleData.userData,
+                        avatar = null,
+                        widthDp = 320f,
+                        heightDp = 160f,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentDescription = "Example GitHub contribution widget",
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Example preview · your graph, at a glance.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppTheme.colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text("Example widget", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
     }
 }
 
