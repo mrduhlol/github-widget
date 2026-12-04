@@ -3,7 +3,6 @@ package com.example.githubwidget.widget
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.view.animation.PathInterpolator
 import com.example.githubwidget.data.Day
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -21,14 +20,7 @@ object GraphPainter {
 
     /** Gap between cells as a fraction of the cell size. */
     const val GAP = 0.22f
-    private const val COLUMN_SWEEP_MS = 320L
-    private const val ROW_STAGGER_MS = 6L
-    private const val POP_PEAK_MS = 126L
-    private const val POP_DURATION_MS = 230L
-    private const val POP_START_SCALE = 0.68f
-    private const val POP_PEAK_SCALE = 1.15f
-    internal const val REPLAY_DURATION_MS = COLUMN_SWEEP_MS + 6 * ROW_STAGGER_MS + POP_DURATION_MS
-    private val popEaseOut by lazy { PathInterpolator(0.23f, 1f, 0.32f, 1f) }
+    internal const val REPLAY_DURATION_MS = 1380L
 
     data class Spec(
         val levels: IntArray,
@@ -88,12 +80,10 @@ object GraphPainter {
         val radius = cell * spec.radiusFraction
         val rect = RectF()
 
-        val replayTime = spec.replayElapsedMs?.takeIf { it in 0 until REPLAY_DURATION_MS }
+        val replayTime = spec.replayElapsedMs ?: -1L
         val waveWidth = maxOf(1.2, weeks * 0.077)
-        val waveHead = replayTime?.let {
-            val margin = waveWidth * 3
-            -margin + (weeks + 2 * margin + 2) * it / REPLAY_DURATION_MS
-        }
+        val margin = waveWidth * 3
+        val waveHead = -margin + (weeks + 2 * margin + 2) * replayTime / REPLAY_DURATION_MS
 
         var lastLabelEnd = -Float.MAX_VALUE
         var prevMonth = -1
@@ -125,7 +115,7 @@ object GraphPainter {
                 rect.set(x, y, x + cell, y + cell)
                 var displayLevel = level
                 var displayRadius = radius
-                if (waveHead != null && replayTime != null) {
+                if (replayTime in 0 until REPLAY_DURATION_MS) {
                     val distance = (col + row * 0.36 - waveHead) / waveWidth
                     val energy = exp(-distance * distance * 0.62)
                     val phase = (col * 7 + row) * 2.39996
