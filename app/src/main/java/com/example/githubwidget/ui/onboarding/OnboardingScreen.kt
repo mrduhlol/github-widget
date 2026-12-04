@@ -83,7 +83,7 @@ import com.example.githubwidget.data.SampleData
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
-import com.example.githubwidget.ui.components.screenGutter
+import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.PrimaryButton
@@ -203,7 +203,7 @@ private fun StepPage(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(horizontal = screenGutter(), vertical = 16.dp),
+                .padding(horizontal = phoneContentGutter(24.dp), vertical = 16.dp),
         ) {
             content()
             if (actions != null) {

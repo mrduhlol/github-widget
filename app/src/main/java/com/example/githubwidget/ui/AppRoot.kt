@@ -291,13 +291,7 @@ private fun MainTabs(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     AnimatedContent(
                         tab,
-                        modifier = Modifier.widthIn(
-                            max = when (tab) {
-                                Tab.WIDGET -> if (widgetDetail == null) 1080.dp else 760.dp
-                                Tab.STATS -> 880.dp
-                                Tab.SETTINGS -> 720.dp
-                            },
-                        ).fillMaxWidth(),
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
                         label = "tab",
                     ) { destination ->

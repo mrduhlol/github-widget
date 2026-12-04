@@ -67,7 +67,7 @@ import com.example.githubwidget.data.UserData
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.Palettes
 import com.example.githubwidget.design.WidgetDesign
-import com.example.githubwidget.ui.components.screenGutter
+import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.PrimaryButton
@@ -153,7 +153,7 @@ private fun StatsContent(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = screenGutter(), end = screenGutter(), top = 8.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = phoneContentGutter(20.dp), end = phoneContentGutter(20.dp), bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item("header") {
@@ -348,7 +348,7 @@ private fun ActivitySummary(stats: Stats, numbersFamily: FontFamily) {
         Metric("Active days", numbers.format(stats.activeDays), "of ${numbers.format(stats.trackedDays)} tracked"),
     )
     val stacked = LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(
             "Activity summary",
             modifier = Modifier.semantics { heading() }.padding(bottom = 8.dp),

@@ -179,12 +179,12 @@ fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(AppTheme.colors.hairline))
 }
 
-/** Common content edges across the Android screens, measured in window dp. */
+/** Uses the phone width while keeping wider-screen margins intact. */
 @Composable
-fun screenGutter(): Dp = when {
-    LocalConfiguration.current.screenWidthDp < 360 -> 12.dp
-    LocalConfiguration.current.screenWidthDp < 600 -> 16.dp
-    else -> 24.dp
+fun phoneContentGutter(wide: Dp): Dp = when (LocalConfiguration.current.screenWidthDp) {
+    in 1 until 360 -> 12.dp
+    in 360 until 600 -> 16.dp
+    else -> wide
 }
 
 // ------------------------------------------------------------------ buttons
