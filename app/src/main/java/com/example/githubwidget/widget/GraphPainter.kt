@@ -9,6 +9,9 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Draws the contribution grid: 7 rows (days) by N columns (weeks), newest week
@@ -85,12 +88,18 @@ object GraphPainter {
         val radius = cell * spec.radiusFraction
         val rect = RectF()
 
+        val replayTime = spec.replayElapsedMs?.takeIf { it in 0 until REPLAY_DURATION_MS }
+        val waveWidth = maxOf(1.2, weeks * 0.077)
+        val waveHead = replayTime?.let {
+            val margin = waveWidth * 3
+            -margin + (weeks + 2 * margin + 2) * it / REPLAY_DURATION_MS
+        }
+
         var lastLabelEnd = -Float.MAX_VALUE
         var prevMonth = -1
         for (col in 0 until weeks) {
             val colStart = firstWeek.plusWeeks(col.toLong())
             val x = left + col * (cell + gap)
-            val columnDelay = col * COLUMN_SWEEP_MS / (weeks - 1).coerceAtLeast(1)
 
             spec.monthLabelPaint?.let { p ->
                 // Like GitHub: label the first week that starts in a new month.
@@ -114,28 +123,25 @@ object GraphPainter {
                 val level = (byDate[date]?.level ?: 0).coerceIn(0, 4)
                 val y = gridTop + row * (cell + gap)
                 rect.set(x, y, x + cell, y + cell)
-                val age = spec.replayElapsedMs?.minus(columnDelay + row * ROW_STAGGER_MS)
-                if (level == 0 || age == null || age >= POP_DURATION_MS) {
-                    fill.color = spec.levels[level]
-                    canvas.drawRoundRect(rect, radius, radius, fill)
-                } else {
-                    fill.color = spec.levels[0]
-                    canvas.drawRoundRect(rect, radius, radius, fill)
-                    if (age > 0) {
-                        val entrance = popEaseOut.getInterpolation((age.toFloat() / POP_PEAK_MS).coerceAtMost(1f))
-                        val scale = if (age <= POP_PEAK_MS) {
-                            POP_START_SCALE + (POP_PEAK_SCALE - POP_START_SCALE) * entrance
-                        } else {
-                            val settle = popEaseOut.getInterpolation((age - POP_PEAK_MS).toFloat() / (POP_DURATION_MS - POP_PEAK_MS))
-                            1f + (POP_PEAK_SCALE - 1f) * (1f - settle)
-                        }
-                        val inset = cell * (1f - scale) / 2
+                var displayLevel = level
+                var displayRadius = radius
+                if (waveHead != null && replayTime != null) {
+                    val distance = (col + row * 0.36 - waveHead) / waveWidth
+                    val energy = exp(-distance * distance * 0.62)
+                    val phase = (col * 7 + row) * 2.39996
+                    val sparkle = if (energy > 0.17 && sin(replayTime * 0.025 + phase) > 0.94) 1 else 0
+                    displayLevel = (level + (energy * 4 + sparkle).roundToInt()).coerceAtMost(4)
+                    if (energy > 0.08) {
+                        val lift = energy.toFloat()
+                        val scale = 1f + 0.18f * lift
+                        val inset = cell * (1f - scale) / 2f
                         rect.inset(inset, inset)
-                        fill.color = spec.levels[level]
-                        fill.alpha = (fill.alpha * entrance).toInt()
-                        canvas.drawRoundRect(rect, radius * scale, radius * scale, fill)
+                        rect.offset(0f, -0.14f * cell * lift)
+                        displayRadius *= scale
                     }
                 }
+                fill.color = spec.levels[displayLevel]
+                canvas.drawRoundRect(rect, displayRadius, displayRadius, fill)
             }
         }
         return RectF(left, top, left + gridW, top + totalH)

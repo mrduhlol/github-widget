@@ -92,7 +92,7 @@ class WidgetRenderSnapshotTest {
     }
 
     @Test
-    fun replayStaggersCellPopsAndKeepsFutureDaysEmpty() {
+    fun replayLiftsAndLightsSparseCellsWithoutDrawingFutureDays() {
         val first = LocalDate.of(2026, 11, 8)
         val days = listOf(Day(first, 1, 1), Day(first.plusDays(7), 2, 2), Day(first.plusDays(9), 3, 3))
         val levels = intArrayOf(Color.GRAY, Color.GREEN, Color.BLUE, Color.RED, Color.MAGENTA)
@@ -109,15 +109,17 @@ class WidgetRenderSnapshotTest {
                 (grid.left + cell * xFraction + step * column).toInt(),
                 (grid.top + cell / 2 + step * row).toInt(),
             )
-            return listOf(pixel(0, 0), pixel(0, 0, 1.04f), pixel(1, 0), pixel(1, 2), pixel(1, 3))
+            return listOf(pixel(0, 0), pixel(0, 0, 1.04f), pixel(1, 0), pixel(1, 2), pixel(1, 3), pixel(0, 1))
         }
-        assertEquals(listOf(Color.GRAY, Color.TRANSPARENT, Color.GRAY, Color.GRAY, Color.TRANSPARENT), colorsAt(0))
-        assertEquals(listOf(Color.GREEN, Color.GREEN, Color.GRAY, Color.GRAY, Color.TRANSPARENT), colorsAt(126))
-        val nextColumnStarts = colorsAt(330)
-        assertEquals(Color.TRANSPARENT, nextColumnStarts[1])
-        assertTrue(nextColumnStarts[2] != Color.GRAY)
-        assertEquals(Color.GRAY, nextColumnStarts[3])
-        val settled = listOf(Color.GREEN, Color.TRANSPARENT, Color.BLUE, Color.RED, Color.TRANSPARENT)
+        val settled = listOf(Color.GREEN, Color.TRANSPARENT, Color.BLUE, Color.RED, Color.TRANSPARENT, Color.GRAY)
+        assertEquals(settled, colorsAt(0))
+        val leftCrest = colorsAt(443)
+        assertEquals(Color.MAGENTA, leftCrest[0])
+        assertEquals(Color.MAGENTA, leftCrest[1])
+        assertTrue(leftCrest[5] != Color.GRAY)
+        val rightCrest = colorsAt(656)
+        assertEquals(Color.MAGENTA, rightCrest[3])
+        assertEquals(Color.TRANSPARENT, rightCrest[4])
         assertEquals(settled, colorsAt(GraphPainter.REPLAY_DURATION_MS))
         assertEquals(settled, colorsAt(null))
     }
