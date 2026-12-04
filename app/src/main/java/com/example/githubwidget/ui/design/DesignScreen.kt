@@ -63,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -579,7 +580,7 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats:
                     Brush.linearGradient(listOf(heroBase, lerp(heroBase, accent, .26f))),
                 ),
             ) {
-                Canvas(Modifier.matchParentSize()) {
+                Canvas(Modifier.matchParentSize().clipToBounds()) {
                     val center = Offset(size.width * .86f, size.height * .87f)
                     for (ring in 1..12) {
                         drawCircle(accent.copy(alpha = .17f), ring * 24.dp.toPx(), center, style = Stroke(1.dp.toPx()))
