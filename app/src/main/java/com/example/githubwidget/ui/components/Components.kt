@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Button
@@ -34,7 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -179,7 +180,10 @@ fun Hairline(modifier: Modifier = Modifier) {
 
 // ------------------------------------------------------------------ buttons
 
-/** The one obvious action on a screen. Full width, 56dp tall. */
+private val ActionButtonShape = RoundedCornerShape(14.dp)
+private val ActionButtonPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+
+/** Full-width primary action with a stable label while it loads. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -189,27 +193,26 @@ fun PrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = CircleShape,
+        shape = ActionButtonShape,
+        contentPadding = ActionButtonPadding,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+            disabledContainerColor = if (loading) scheme.primary else scheme.onSurface.copy(alpha = 0.12f),
+            disabledContentColor = if (loading) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f),
         ),
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-        } else {
-            if (icon != null) {
-                Icon(icon, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(text, style = MaterialTheme.typography.labelLarge)
+            CircularProgressIndicator(Modifier.size(18.dp), color = scheme.onPrimary, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+        } else if (icon != null) {
+            Icon(icon, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
         }
+        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -221,20 +224,16 @@ fun SecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
-    OutlinedButton(
+    FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.heightIn(min = 52.dp),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, AppTheme.colors.hairline),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = AppTheme.colors.card,
-            contentColor = AppTheme.colors.textPrimary,
-        ),
+        shape = ActionButtonShape,
+        contentPadding = ActionButtonPadding,
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
