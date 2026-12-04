@@ -1,5 +1,8 @@
 package com.example.githubwidget.ui.design
 
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -58,7 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -75,6 +86,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.Day
 import com.example.githubwidget.data.SampleData
+import com.example.githubwidget.data.Stats
 import java.time.LocalDate
 import java.time.ZoneOffset
 import com.example.githubwidget.data.GitHubApi
@@ -513,8 +525,188 @@ private fun Cell(c: Color) {
     Box(Modifier.size(15.dp).clip(RoundedCornerShape(4.dp)).background(c))
 }
 
+private val featuredWidgets = listOf(WidgetLayout.CLASSIC, WidgetLayout.WEEKLY_GOAL, WidgetLayout.STREAK)
+private val featuredLabels = listOf("Graph", "Weekly goal", "Streak")
+private val featuredTitles = listOf("Contribution graph", "Weekly goal", "Current streak")
+
 @Composable
-internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
+internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats: () -> Unit) {
+    var showLibrary by rememberSaveable { mutableStateOf(false) }
+    var index by rememberSaveable { mutableStateOf(0) }
+    BackHandler(showLibrary) { showLibrary = false }
+    if (showLibrary) {
+        WidgetLibrary(onOpen, onBack = { showLibrary = false })
+        return
+    }
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val design by Repository.design.collectAsState()
+    val data by Repository.data.collectAsState()
+    val username by Repository.username.collectAsState()
+    val avatar by Repository.avatar.collectAsState()
+    val placed = rememberPlacedWidgetCounts().values.sum()
+    val weeklyTotal = remember(data) { data?.let { Stats.from(it.contributions).thisWeek } }
+    var showHelp by remember { mutableStateOf(false) }
+    val layout = featuredWidgets[index]
+    val previewLayout = if (layout == WidgetLayout.CLASSIC) design.contributionLayout else layout
+    val previewSize = PreviewSize.WIDE
+    val accent = colors.primary
+    val onHero = Color(0xFFF2F5F0)
+    val heroBase = Color(0xFF101619)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 20.dp),
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = phoneContentGutter(16.dp), vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("GH Widgets", style = MaterialTheme.typography.titleMedium)
+                    if (!username.isNullOrBlank()) Text("@$username", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Text("View home screen") }
+            }
+        }
+        item {
+            Box(
+                Modifier.fillMaxWidth().background(
+                    Brush.linearGradient(listOf(heroBase, lerp(heroBase, accent, .26f))),
+                ),
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    val center = Offset(size.width * .86f, size.height * .87f)
+                    for (ring in 1..12) {
+                        drawCircle(accent.copy(alpha = .17f), ring * 24.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = phoneContentGutter(16.dp), vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            featuredTitles[index],
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal),
+                            color = onHero,
+                        )
+                        HeroNavigation("Previous widget", previous = true) { index = (index + featuredWidgets.lastIndex) % featuredWidgets.size }
+                        HeroNavigation("Next widget", previous = false) { index = (index + 1) % featuredWidgets.size }
+                    }
+                    Text(
+                        if (index == 0) "Your year of GitHub activity" else layout.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onHero,
+                    )
+                    WidgetPreview(
+                        design.copy(layout = previewLayout), data ?: SampleData.userData, avatar,
+                        previewSize.widthDp, previewSize.heightDp, modifier = Modifier.fillMaxWidth(),
+                        dark = true, maxScale = 1.6f,
+                    )
+                    if (data == null) Text("Example data", style = MaterialTheme.typography.labelSmall, color = onHero)
+                    LazyRow(
+                        Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(featuredLabels.size) { position ->
+                            Surface(
+                                color = if (index == position) accent else heroBase,
+                                contentColor = if (index == position) colors.onPrimary else onHero,
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(1.dp, accent.copy(alpha = .55f)),
+                            ) {
+                                Box(
+                                    Modifier.selectable(index == position, role = Role.RadioButton) { index = position }
+                                        .heightIn(min = 48.dp).padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(featuredLabels[position], style = MaterialTheme.typography.labelMedium) }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${index + 1} of ${featuredWidgets.size}", Modifier.weight(1f), color = onHero, style = MaterialTheme.typography.labelMedium)
+                        Button(onClick = { onOpen(previewLayout, previewSize) }) { Text("Edit in Workbench") }
+                    }
+                }
+            }
+        }
+        item {
+            Column(
+                Modifier.padding(horizontal = phoneContentGutter(16.dp), vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShelfAction("Widget library", "Browse layouts", Modifier.weight(1f)) { showLibrary = true }
+                    ShelfAction("Add widget", "Place on home screen", Modifier.weight(1f)) {
+                        if (!WidgetPinning.request(context, previewLayout)) showHelp = true
+                    }
+                }
+                Text(placedWidgetLabel(placed), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Hairline()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (weeklyTotal != null) {
+                        Text(
+                            weeklyTotal.toString(),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
+                            color = accent,
+                        )
+                    }
+                    Text(
+                        if (weeklyTotal == null) "GitHub activity" else "Contributions this week",
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    )
+                    TextButton(onClick = onStats) { Text("View activity") }
+                }
+            }
+        }
+    }
+    if (showHelp) AddWidgetHelpSheet(onDismiss = { showHelp = false })
+}
+
+@Composable
+private fun HeroNavigation(label: String, previous: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(36.dp).border(1.dp, Color.White.copy(alpha = .35f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.rotate(if (previous) 180f else 0f),
+                tint = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShelfAction(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(Modifier.heightIn(min = 60.dp).padding(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WidgetLibrary(onOpen: (WidgetLayout, PreviewSize) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val totalPlaced = rememberPlacedWidgetCounts().values.sum()
     val design by Repository.design.collectAsState()
@@ -549,11 +741,12 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Widgets",
+                    "Widget library",
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.onBackground,
                     modifier = Modifier.semantics { heading() },
                 )
+                TextButton(onClick = onBack) { Text("Back to widgets") }
                 Text(
                     "Choose a widget to customize.",
                     style = MaterialTheme.typography.bodyMedium,

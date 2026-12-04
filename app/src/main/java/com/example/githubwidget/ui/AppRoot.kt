@@ -303,7 +303,7 @@ private fun MainTabs(
                         tabState.SaveableStateProvider(stateKey) {
                             when (destination) {
                                 Tab.WIDGET -> if (widgetDetail == null) {
-                                    WidgetCatalog(onOpen = onWidgetDetail)
+                                    WidgetCatalog(onOpen = onWidgetDetail, onStats = { onTab(Tab.STATS) })
                                 } else {
                                     DesignScreen(
                                         widgetDetail,
