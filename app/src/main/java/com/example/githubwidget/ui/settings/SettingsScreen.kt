@@ -70,6 +70,7 @@ import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
 import com.example.githubwidget.data.RefreshState
 import com.example.githubwidget.data.Repository
+import com.example.githubwidget.ui.components.screenGutter
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
@@ -113,7 +114,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = screenGutter(), end = screenGutter(), top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {

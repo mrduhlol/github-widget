@@ -34,6 +34,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -97,6 +98,7 @@ import com.example.githubwidget.design.WidgetLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.githubwidget.ui.components.screenGutter
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.Field
 import com.example.githubwidget.ui.components.Hairline
@@ -153,7 +155,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
 
     LazyColumn(
         Modifier.fillMaxSize().background(AppTheme.colors.canvas).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = screenGutter(), end = screenGutter(), top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
@@ -161,17 +163,21 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                 Modifier
                     .fillMaxWidth(),
             ) {
-                TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("‹  All widgets")
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(end = 12.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("All widgets")
                 }
                 Text(layout.label, style = MaterialTheme.typography.headlineLarge,
                     color = AppTheme.colors.textPrimary, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(4.dp))
                 Text(layout.description, style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary)
-                Spacer(Modifier.height(12.dp))
-                AddWidgetCard(totalPlaced, hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 val previewMaxWidth = when (previewSize) {
                     PreviewSize.SMALL -> 226.dp
                     PreviewSize.PORTRAIT -> 160.dp
@@ -181,7 +187,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                     modifier = if (isProfile) Modifier.align(Alignment.CenterHorizontally).widthIn(max = previewMaxWidth)
                         else Modifier,
                     contentPadding = if (isProfile) PaddingValues(8.dp)
-                        else PaddingValues(horizontal = 16.dp, vertical = 22.dp),
+                        else PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                 ) {
                     WidgetPreview(
                         design = design,
@@ -194,10 +200,10 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                         modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(previewSize.widthDp / previewSize.heightDp)
                             else Modifier.fillMaxWidth().height(when (previewSize) {
                                 PreviewSize.PORTRAIT -> 320.dp
-                                PreviewSize.LARGE -> 250.dp
-                                else -> 180.dp
+                                PreviewSize.LARGE -> 270.dp
+                                else -> 200.dp
                             }),
-                        maxScale = if (isProfile) 1.25f else 1f,
+                        maxScale = 1.25f,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -221,6 +227,8 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                     label = { it.label },
                     onSelect = { previewSize = it },
                 )
+                Spacer(Modifier.height(16.dp))
+                AddWidgetCard(totalPlaced, hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
             }
         }
         if (design.layout == WidgetLayout.PROFILE) {
@@ -537,11 +545,11 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
         }
     }
     val colors = MaterialTheme.colorScheme
-    val minTileWidth = 156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val minTileWidth = 174.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = minTileWidth),
         modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = screenGutter(), top = 16.dp, end = screenGutter(), bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -549,7 +557,7 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "Widgets",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineLarge,
                     color = colors.onBackground,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -590,6 +598,7 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit) {
                     WidgetPreview(
                         previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
                         modifier = Modifier.fillMaxSize(),
+                        maxScale = 1.15f,
                         inbox = when {
                             layout.hasReviewColors -> ReviewCardPainter.example
                             layout.isReviewWidget -> inbox?.takeIf { it.username == username } ?: cachedInbox
@@ -619,14 +628,14 @@ private fun WidgetCatalogTile(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Customize", onClick = onClick),
         ) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(1.5f)
+                Modifier.fillMaxWidth().aspectRatio(1.7f)
                     .background(colors.surfaceContainerHighest)
                     .padding(8.dp),
             ) {
                 preview()
             }
             Column(
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
@@ -635,7 +644,7 @@ private fun WidgetCatalogTile(
                 ) {
                     Text(
                         if (portrait) "Portrait profile" else layout.label,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(

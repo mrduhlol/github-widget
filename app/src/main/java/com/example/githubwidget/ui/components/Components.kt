@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -176,6 +177,14 @@ fun Field(label: String, modifier: Modifier = Modifier, hint: String? = null, co
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(AppTheme.colors.hairline))
+}
+
+/** Common content edges across the Android screens, measured in window dp. */
+@Composable
+fun screenGutter(): Dp = when {
+    LocalConfiguration.current.screenWidthDp < 360 -> 12.dp
+    LocalConfiguration.current.screenWidthDp < 600 -> 16.dp
+    else -> 24.dp
 }
 
 // ------------------------------------------------------------------ buttons
