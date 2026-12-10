@@ -33,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -545,7 +546,9 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    SectionCard(title = "Share") {
+    var exportingCsv by remember { mutableStateOf(false) }
+    var csvFailed by remember { mutableStateOf(false) }
+    SectionCard(title = "Share activity") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(MaterialTheme.shapes.medium)
@@ -558,7 +561,7 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
             Column(Modifier.weight(1f)) {
                 Text("Share your year", style = MaterialTheme.typography.titleMedium, color = AppTheme.colors.textPrimary)
                 Text(
-                    "Make a picture of your graph and stats to send to friends or post online.",
+                    "Share your graph as an image or export daily contribution counts as a CSV.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -580,6 +583,27 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
                 }
             },
         )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                exportingCsv = true
+                csvFailed = false
+                scope.launch {
+                    try {
+                        csvFailed = !ShareImage.shareCsv(context, data.contributions.days)
+                    } finally {
+                        exportingCsv = false
+                    }
+                }
+            },
+            enabled = !exportingCsv && data.contributions.days.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(if (exportingCsv) "Preparing CSV…" else "Share CSV")
+        }
+        if (csvFailed) {
+            Text("Couldn’t share contribution data. Try again.", color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 
