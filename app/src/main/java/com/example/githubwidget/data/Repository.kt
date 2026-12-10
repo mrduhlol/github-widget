@@ -263,16 +263,17 @@ object Repository {
                 } catch (_: Exception) {
                     oldProfile
                 }
+                val avatarUrlChanged = profile?.avatarUrl != oldProfile?.avatarUrl
                 val avatar = profile?.takeIf { !profileFresh || !account.hasAvatar }
                     ?.let { fetchAvatar(it.avatarUrl) }
                 val fresh = UserData(contributions, profile, System.currentTimeMillis())
                 synchronized(accountLock) {
                     ensureActive()
                     if (account.generation != accountGeneration) return@withContext false
-                    if (avatar != null) {
+                    if (avatar != null || avatarUrlChanged) {
                         _avatar.value = avatar
                     }
-                    if (avatar != null || cachedAccountGeneration != account.generation) {
+                    if (avatar != null || avatarUrlChanged || cachedAccountGeneration != account.generation) {
                         writeAvatar(account.name, _avatar.value)
                     }
                     writeCache(fresh)
