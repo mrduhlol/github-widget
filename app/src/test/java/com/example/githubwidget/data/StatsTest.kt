@@ -1,6 +1,7 @@
 package com.example.githubwidget.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -25,6 +26,19 @@ class StatsTest {
         assertEquals(0, older.last30)
         assertEquals(2, older.longestStreak)
         assertEquals(7, older.total)
+    }
+
+    @Test
+    fun comparisonRequiresBothCompleteWindows() {
+        val today = LocalDate.of(2026, 11, 30)
+        val days = (59L downTo 0L).map { offset -> Day(today.minusDays(offset), 1, 1) }
+        val full = Contributions("octocat", 60, days)
+
+        assertEquals(30, Stats.from(full, today).previous30)
+        assertNull(Stats.from(full.copy(days = days - days[12]), today).previous30)
+        val currentGap = Stats.from(full.copy(days = days - days.last()), today)
+        assertNull(currentGap.previous30)
+        assertEquals(29, currentGap.last30)
     }
 
     @Test
