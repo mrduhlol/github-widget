@@ -2,6 +2,7 @@ package com.example.githubwidget.data
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,6 +13,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class GitHubApiContributionsTest {
     private val today = LocalDate.of(2026, 12, 3)
+
+    @Test fun webLinksAcceptHttpAndHttpsAndRejectInvalidSchemes() {
+        assertEquals("https://example.com/about", GitHubApi.webUrl("example.com/about"))
+        assertEquals("http://example.com/about", GitHubApi.webUrl("http://example.com/about"))
+        for (url in listOf("ftp://example.com", "javascript:alert(1)", "https:///missing-host",
+            "https://user@example.com", "https://example.com/a b")) {
+            assertNull(url, GitHubApi.webUrl(url))
+        }
+    }
+
+    @Test fun avatarDownloadsRejectInvalidUrlsBeforeNetworking() {
+        for (url in listOf("http://example.com/avatar.png", "example.com/avatar.png",
+            "//example.com/avatar.png", "file:///tmp/avatar.png", "https:///avatar.png",
+            "https://github.com@example.com/avatar.png", "https://example.com:65536/avatar.png")) {
+            assertNull(url, GitHubApi.fetchAvatar(url))
+        }
+        assertEquals("avatars.githubusercontent.com",
+            GitHubApi.httpsUri("HTTPS://avatars.githubusercontent.com/u/1")?.host)
+    }
 
     @Test fun skipsNonObjectRowsAndPreservesValidDays() {
         val result = GitHubApi.parseContributions("octocat", """

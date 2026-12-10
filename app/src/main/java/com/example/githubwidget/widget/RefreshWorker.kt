@@ -34,7 +34,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        fun schedule(context: Context, hours: Int, replace: Boolean = false) {
+        fun schedule(context: Context, hours: Int, replace: Boolean = false) = Repository.scheduleForSignedInAccount {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(hours.toLong(), TimeUnit.HOURS)
                 .setConstraints(online)
                 .build()
@@ -46,12 +46,18 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
 
         /** Refresh as soon as the network allows (e.g. a widget was just added). */
-        fun runOnce(context: Context) {
+        fun runOnce(context: Context) = Repository.scheduleForSignedInAccount {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ONCE,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(online).build(),
             )
+        }
+
+        fun cancel(context: Context) {
+            val wm = WorkManager.getInstance(context)
+            wm.cancelUniqueWork(PERIODIC)
+            wm.cancelUniqueWork(ONCE)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
@@ -20,6 +21,9 @@ import java.time.ZoneOffset
 object GitHubApi {
 
     private const val USER_AGENT = "gh-widgets-android/3"
+    private const val MAX_AVATAR_BYTES = 2 * 1024 * 1024
+    private const val MAX_AVATAR_DIMENSION = 512
+    private const val MAX_AVATAR_REDIRECTS = 5
 
     private val profileLinkPrefix = Regex("""^(?:https?://)?(?:www\.)?github\.com/""", RegexOption.IGNORE_CASE)
 
@@ -67,7 +71,7 @@ object GitHubApi {
     fun webUrl(raw: String?): String? {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() && it != "null" } ?: return null
         val candidate = if ("://" in value) value else "https://$value"
-        val uri = runCatching { java.net.URI(candidate) }.getOrNull() ?: return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
         return candidate.takeIf { uri.scheme?.lowercase() in listOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo == null }
     }
 
@@ -116,17 +120,69 @@ object GitHubApi {
     }
 
     /** Downloads a square avatar; null on any failure (the UI falls back to initials). */
-    fun fetchAvatar(avatarUrl: String, sizePx: Int = 160): Bitmap? = try {
-        val sep = if (avatarUrl.contains('?')) '&' else '?'
-        val conn = open("$avatarUrl${sep}s=$sizePx")
-        try {
-            if (conn.responseCode !in 200..299) null
-            else conn.inputStream.use { BitmapFactory.decodeStream(it) }
-        } finally {
-            conn.disconnect()
+    fun fetchAvatar(avatarUrl: String, sizePx: Int = 160): Bitmap? {
+        val uri = httpsUri(avatarUrl) ?: return null
+        if (sizePx <= 0) return null
+        val target = sizePx.coerceAtMost(MAX_AVATAR_DIMENSION)
+        val sep = if (uri.rawQuery == null) '?' else '&'
+        return try {
+            var url = URI(uri.toString().substringBefore('#') + "${sep}s=$target")
+            repeat(MAX_AVATAR_REDIRECTS + 1) { hop ->
+                val conn = open(url.toString())
+                try {
+                    conn.instanceFollowRedirects = false
+                    when (conn.responseCode) {
+                        in 200..299 -> return decodeAvatar(conn, target)
+                        301, 302, 303, 307, 308 -> {
+                            if (hop == MAX_AVATAR_REDIRECTS) return null
+                            val location = conn.getHeaderField("Location") ?: return null
+                            url = httpsUri(url.resolve(location).toString()) ?: return null
+                        }
+                        else -> return null
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
         }
-    } catch (_: Exception) {
-        null
+    }
+
+    internal fun httpsUri(raw: String): URI? {
+        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
+        return uri.takeIf {
+            it.scheme.equals("https", ignoreCase = true) &&
+                it.host != null && it.rawUserInfo == null && it.port in -1..65535
+        }
+    }
+
+    private fun decodeAvatar(conn: HttpURLConnection, target: Int): Bitmap? {
+        val bytes = conn.inputStream.use { readBounded(it, MAX_AVATAR_BYTES) } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / sample > target) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+            inSampleSize = sample
+        })
+    }
+
+    private fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf, 0, minOf(buf.size, maxBytes - total + 1))
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8")

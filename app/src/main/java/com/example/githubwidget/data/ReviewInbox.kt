@@ -61,6 +61,12 @@ internal object ReviewInbox {
 
     private fun prefs(context: Context) = context.getSharedPreferences("review_inbox", Context.MODE_PRIVATE)
 
+    // Repository calls this under the account lock that guards refresh publication.
+    fun clear(context: Context) {
+        prefs(context).edit().clear().apply()
+        current.value = null
+    }
+
     fun cached(context: Context, username: String): ReviewInboxState {
         current.value?.takeIf { it.username == username }?.let { return it }
         val results = runCatching {

@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.AtomicFile
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.widget.RefreshWorker
+import com.example.githubwidget.widget.StreakRolloverWorker
 import com.example.githubwidget.widget.WidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.time.LocalDate
 
 sealed interface RefreshState {
@@ -177,23 +180,27 @@ object Repository {
 
     /** Forgets the account and its cached data. The design is kept. */
     fun signOut() {
-        val generation = synchronized(accountLock) {
+        synchronized(accountLock) {
             accountGeneration++
             prefs().edit().remove(KEY_USERNAME).apply()
+            contributionsFile().delete()
+            File(app.filesDir, "$CACHE_FILE.tmp").delete()
+            app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE).edit().remove("data_json").apply()
+            writeAvatar("", null)
+            ReviewInbox.clear(app)
             _username.value = ""
             _data.value = null
             _avatar.value = null
             _refreshState.value = RefreshState.Idle
-            accountGeneration
+            RefreshWorker.cancel(app)
+            StreakRolloverWorker.cancel(app)
         }
-        scope.launch {
-            synchronized(accountLock) {
-                if (generation != accountGeneration) return@launch
-                File(app.filesDir, CACHE_FILE).delete()
-                app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE).edit().remove("data_json").apply()
-                writeAvatar("", null)
-            }
-            WidgetUpdater.updateAll(app)
+        scope.launch { WidgetUpdater.updateAll(app) }
+    }
+
+    internal fun scheduleForSignedInAccount(schedule: () -> Unit) {
+        synchronized(accountLock) {
+            if (hasUser) schedule()
         }
     }
 
@@ -342,6 +349,8 @@ object Repository {
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private fun contributionsFile() = AtomicFile(File(app.filesDir, CACHE_FILE))
+
     private fun writeCache(d: UserData) {
         val days = JSONArray()
         d.contributions.days.forEach {
@@ -360,16 +369,25 @@ object Repository {
                 }))
         }
         runCatching {
-            val tmp = File(app.filesDir, "$CACHE_FILE.tmp")
-            tmp.writeText(root.toString())
-            tmp.renameTo(File(app.filesDir, CACHE_FILE))
+            val file = contributionsFile()
+            val output = file.startWrite()
+            try {
+                output.write(root.toString().toByteArray(Charsets.UTF_8))
+                file.finishWrite(output)
+            } catch (failure: Exception) {
+                file.failWrite(output)
+                throw failure
+            }
         }
     }
 
     private fun readCache(): UserData? = runCatching {
-        val file = File(app.filesDir, CACHE_FILE)
-        if (!file.exists()) return readLegacyCache()
-        val root = JSONObject(file.readText())
+        val json = try {
+            contributionsFile().readFully().toString(Charsets.UTF_8)
+        } catch (_: FileNotFoundException) {
+            return readLegacyCache()
+        }
+        val root = JSONObject(json)
         val arr = root.getJSONArray("days")
         val days = List(arr.length()) { i ->
             val e = arr.getJSONArray(i)

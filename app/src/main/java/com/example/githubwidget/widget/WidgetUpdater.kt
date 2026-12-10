@@ -338,7 +338,8 @@ object WidgetUpdater {
             else -> "${design.layout.label}. Tap to set up."
         }
         val replayEnabled = kind == WidgetKind.CONTRIBUTIONS && data != null
-        val touchExploration = replayEnabled && context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
+        val touchExploration = replayEnabled &&
+            context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         val contentDescription = when {
             touchExploration -> "$desc ${context.getString(R.string.widget_contributions_stats_hint)}"
             replayEnabled -> "$desc ${context.getString(R.string.widget_contributions_tap_hint)}"

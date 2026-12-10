@@ -74,6 +74,12 @@ class AccountRefreshTest {
 
     @Test fun failedRefreshAfterSignOutLeavesStateIdle() = runBlocking {
         Repository.signIn(Lookup(UserData(original, null, 0L), null))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val reviewPreferences = context.getSharedPreferences("review_inbox", Context.MODE_PRIVATE)
+        val reviews = ReviewResults(1, emptyList(), System.currentTimeMillis())
+        ReviewInbox.refresh(context, "octocat") { reviews }
+        assertEquals(reviews, ReviewInbox.state.value?.results)
+        assertTrue(reviewPreferences.contains("results"))
         val downloading = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         val pending = async {
@@ -88,6 +94,8 @@ class AccountRefreshTest {
         try {
             Repository.signOut()
             assertEquals(RefreshState.Idle, Repository.refreshState.value)
+            assertNull(ReviewInbox.state.value)
+            assertTrue(reviewPreferences.all.isEmpty())
         } finally {
             release.countDown()
         }

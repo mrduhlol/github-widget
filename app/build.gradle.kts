@@ -16,17 +16,15 @@ android {
         versionName = "3.8"
     }
 
-    // Repo keystore (PKCS12): every release APK gets the same signature,
-    // so updates install over the old version instead of conflicting.
-    // Anyone with repo access can sign as this app — accepted tradeoff
-    // for a sideloaded app; back up keystore/release.p12 regardless.
+    // Prefer CI/env signing secrets when provided; falls back to the repo keystore
+    // until keystore/release.p12 is migrated out of git.
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file("keystore/release.p12")
+            storeFile = file(System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotEmpty() } ?: rootProject.file("keystore/release.p12").path)
             storeType = "PKCS12"
-            storePassword = "gh-widgets-release"
-            keyAlias = "ghwidgets"
-            keyPassword = "gh-widgets-release"
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "gh-widgets-release"
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "ghwidgets"
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "gh-widgets-release"
         }
     }
 

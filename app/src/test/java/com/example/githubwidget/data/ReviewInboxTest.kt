@@ -62,6 +62,19 @@ class ReviewInboxTest {
         assertFalse(ReviewInbox.state.value!!.failed)
     }
 
+    @Test fun clearRemovesInMemoryAndPersistedResults() = runBlocking {
+        seed(fetchedAt = System.currentTimeMillis())
+        ReviewInbox.refresh(context, "octocat") { error("Recent cache should be reused") }
+        assertEquals(7, ReviewInbox.state.value?.results?.total)
+        assertTrue(preferences.contains("results"))
+
+        ReviewInbox.clear(context)
+
+        assertNull(ReviewInbox.state.value)
+        assertTrue(preferences.all.isEmpty())
+        assertEquals(ReviewInboxState("octocat"), ReviewInbox.cached(context, "octocat"))
+    }
+
     @Test fun failedRefreshKeepsCacheAndRetriesImmediately() = runBlocking {
         seed(fetchedAt = System.currentTimeMillis() - 120_000)
         ReviewInbox.refresh(context, "octocat") { throw java.io.IOException("Offline") }
@@ -100,7 +113,8 @@ class ReviewInboxTest {
             ReviewResults(99, emptyList(), System.currentTimeMillis())
         }
 
-        assertEquals(7, ReviewInbox.cached(context, "octocat").results!!.total)
-        assertEquals(7, JSONObject(preferences.getString("results", null)!!).getInt("total_count"))
+        assertNull(ReviewInbox.state.value)
+        assertNull(ReviewInbox.cached(context, "octocat").results)
+        assertTrue(preferences.all.isEmpty())
     }
 }

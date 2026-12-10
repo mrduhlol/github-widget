@@ -62,6 +62,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
                 CoroutineScope(Dispatchers.Default).launch {
                     try {
                         WidgetUpdater.replay(context, id)
+                        RefreshWorker.runOnce(context)
                     } finally {
                         pending.finish()
                     }
@@ -76,7 +77,7 @@ open class ContributionWidgetProvider : AppWidgetProvider() {
         val now = SystemClock.uptimeMillis()
         val previous = pendingTaps.remove(id)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
-        if (accessibility.isTouchExplorationEnabled || (previous != null && now - previous < tapTimeout)) {
+        if (accessibility?.isTouchExplorationEnabled == true || (previous != null && now - previous < tapTimeout)) {
             // Launch immediately while the user-initiated widget PendingIntent allows it.
             context.startActivity(Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_WIDGET_STATS, true)

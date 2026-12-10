@@ -27,7 +27,7 @@ class StreakRolloverWorker(context: Context, parameters: WorkerParameters) : Cor
         internal fun nextBoundary(now: Instant): Instant =
             now.atOffset(ZoneOffset.UTC).toLocalDate().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
 
-        internal fun schedule(context: Context) {
+        internal fun schedule(context: Context) = Repository.scheduleForSignedInAccount {
             val now = Instant.now()
             val next = nextBoundary(now)
             val request = OneTimeWorkRequestBuilder<StreakRolloverWorker>()
@@ -35,6 +35,10 @@ class StreakRolloverWorker(context: Context, parameters: WorkerParameters) : Cor
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("streak_rollover_${next.epochSecond}",
                 ExistingWorkPolicy.KEEP, request)
+        }
+
+        internal fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelAllWorkByTag(StreakRolloverWorker::class.java.name)
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -44,7 +45,7 @@ object AppUpdate {
             val latest = root.getString("tag_name").trim()
             check(latest.isNotBlank()) { "Release version is unavailable" }
             if (!isNewer(latest, current)) return@runCatching null
-            val pageUrl = root.optString("html_url").takeIf { it.isNotBlank() }
+            val pageUrl = githubUrl(root.optString("html_url"))?.toString()
                 ?: "https://github.com/mrduhlol/github-widget/releases/latest"
             AppUpdateInfo(
                 latestVersion = latest.trimStart('v', 'V'),
@@ -85,30 +86,61 @@ object AppUpdate {
         prefs(context).edit().putString(KEY_PROMPTED, version).apply()
     }
 
-    /** Prefers a direct .apk asset; falls back to the release page. */
+    /** Prefers a direct .apk asset from GitHub; falls back to the release page. */
     private fun apkUrl(root: JSONObject): String? {
         val assets = root.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val url = assets.optJSONObject(i)?.optString("browser_download_url").orEmpty()
-            if (url.endsWith(".apk", ignoreCase = true)) return url
+            val uri = githubUrl(url) ?: continue
+            if (uri.path.endsWith(".apk", ignoreCase = true)) return uri.toString()
         }
         return null
     }
 
-    /** True when [latest] is a higher semantic version than [current]. */
-    fun isNewer(latestRaw: String, currentRaw: String): Boolean =
-        compareVersions(normalize(latestRaw), normalize(currentRaw)) > 0
+    private fun githubUrl(raw: String) = GitHubApi.httpsUri(raw)?.takeIf {
+        it.host.equals("github.com", ignoreCase = true) && (it.port == -1 || it.port == 443)
+    }
 
-    private fun normalize(v: String) = v.trim().trimStart('v', 'V')
+    /** True when [latestRaw] has higher version precedence than [currentRaw]. */
+    fun isNewer(latestRaw: String, currentRaw: String): Boolean {
+        val latest = parseVersion(latestRaw) ?: return false
+        val current = parseVersion(currentRaw) ?: return false
+        return compareVersions(latest, current) > 0
+    }
 
-    private fun compareVersions(a: String, b: String): Int {
-        val aParts = a.substringBefore('+').split('.', '-')
-        val bParts = b.substringBefore('+').split('.', '-')
-        for (i in 0 until maxOf(aParts.size, bParts.size)) {
-            val x = aParts.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            val y = bParts.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            if (x != y) return x.compareTo(y)
+    private val versionPattern = Regex(
+        """[vV]?([0-9]+(?:\.[0-9]+)*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"""
+    )
+
+    private data class Version(val core: List<BigInteger>, val preRelease: List<String>)
+
+    private fun parseVersion(raw: String): Version? {
+        val match = versionPattern.matchEntire(raw.trim()) ?: return null
+        val core = match.groupValues[1].split('.').map { it.toBigInteger() }
+        val preRelease = match.groups[2]?.value?.split('.').orEmpty()
+        return Version(core, preRelease)
+    }
+
+    private fun compareVersions(a: Version, b: Version): Int {
+        for (i in 0 until maxOf(a.core.size, b.core.size)) {
+            val comparison = a.core.getOrElse(i) { BigInteger.ZERO }
+                .compareTo(b.core.getOrElse(i) { BigInteger.ZERO })
+            if (comparison != 0) return comparison
         }
-        return 0
+        if (a.preRelease.isEmpty() || b.preRelease.isEmpty()) {
+            return a.preRelease.isEmpty().compareTo(b.preRelease.isEmpty())
+        }
+        for ((left, right) in a.preRelease.zip(b.preRelease)) {
+            val x = left.takeIf { it.all(Char::isDigit) }?.toBigInteger()
+            val y = right.takeIf { it.all(Char::isDigit) }?.toBigInteger()
+            val comparison = when {
+                x != null && y != null -> x.compareTo(y)
+                x != null -> -1
+                y != null -> 1
+                else -> left.compareTo(right)
+            }
+            if (comparison != 0) return comparison
+        }
+        return a.preRelease.size.compareTo(b.preRelease.size)
     }
 }
