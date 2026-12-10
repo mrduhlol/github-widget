@@ -224,7 +224,8 @@ internal fun YearHeatmap(
                     val step = cell + GAP.toPx()
                     val top = monthRow.toPx()
                     val radius = CornerRadius(cell * radiusFraction)
-                    var labelEnd = -1f
+                    val visibleStart = scroll.value.toFloat()
+                    var labelEnd = visibleStart
                     monthLayouts.forEach { (col, layout) ->
                         val x = col * step
                         if (x >= labelEnd && x + layout.size.width <= size.width) {

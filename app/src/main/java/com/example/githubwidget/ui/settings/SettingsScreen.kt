@@ -118,14 +118,10 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenHeader("Settings")
-                Text(
-                    "Manage your home-screen widgets and the GitHub activity they show.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = AppTheme.colors.textSecondary,
-                )
-            }
+            ScreenHeader(
+                title = "Settings",
+                subtitle = "Manage your home-screen widgets and the GitHub activity they show.",
+            )
         }
 
         // -------------------------------------------------- widget
