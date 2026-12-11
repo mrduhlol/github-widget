@@ -3,8 +3,17 @@ package com.example.githubwidget.ui.design
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,10 +72,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -84,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.githubwidget.data.RefreshState
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.Day
 import com.example.githubwidget.data.SampleData
@@ -120,10 +133,12 @@ import com.example.githubwidget.ui.components.SectionCard
 import com.example.githubwidget.ui.components.SegmentedChoice
 import com.example.githubwidget.ui.components.ToggleRow
 import com.example.githubwidget.ui.components.WallpaperBackdrop
+import com.example.githubwidget.ui.components.WavyLinearProgressIndicator
 import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.components.WidgetPreview
 import com.example.githubwidget.ui.components.selectionBorder
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.ui.theme.numberFontFamily
 import com.example.githubwidget.widget.WidgetUpdater
 import com.example.githubwidget.widget.WidgetKind
@@ -159,6 +174,9 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
     var showHelp by remember { mutableStateOf(false) }
     var pickingColor by remember { mutableStateOf(false) }
     val isProfile = layout == WidgetLayout.PROFILE
+    val canRefreshGraph = layout in listOf(WidgetLayout.CLASSIC, WidgetLayout.GRAPH, WidgetLayout.NUMBERS) && username.isNotBlank()
+    val refreshState by Repository.refreshState.collectAsState()
+    var graphRefreshRequested by remember(layout, username) { mutableStateOf(false) }
 
     fun update(t: (WidgetDesign) -> WidgetDesign) = Repository.updateDesign { t(it.copy(layout = layout)) }
     fun addWidget() {
@@ -186,36 +204,82 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                 Spacer(Modifier.height(12.dp))
                 AddWidgetCard(totalPlaced, hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
                 Spacer(Modifier.height(20.dp))
-                val previewMaxWidth = when (previewSize) {
-                    PreviewSize.SMALL -> 226.dp
-                    PreviewSize.PORTRAIT -> 160.dp
-                    else -> 376.dp
-                }
-                WallpaperBackdrop(
-                    modifier = if (isProfile) Modifier.align(Alignment.CenterHorizontally).widthIn(max = previewMaxWidth)
-                        else Modifier,
-                    contentPadding = if (isProfile) PaddingValues(8.dp)
-                        else PaddingValues(horizontal = 16.dp, vertical = 22.dp),
-                ) {
-                    WidgetPreview(
-                        design = design,
-                        data = data,
-                        avatar = if (realData != null) avatar else null,
-                        widthDp = previewSize.widthDp,
-                        heightDp = previewSize.heightDp,
-                        inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
-                            else inbox.takeIf { layout.isReviewWidget },
-                        modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(previewSize.widthDp / previewSize.heightDp)
-                            else Modifier.fillMaxWidth().height(when (previewSize) {
-                                PreviewSize.PORTRAIT -> 320.dp
-                                PreviewSize.LARGE -> 250.dp
-                                else -> 180.dp
-                            }),
-                        maxScale = if (isProfile) 1.25f else 1f,
-                    )
+                AnimatedContent(
+                    targetState = previewSize,
+                    modifier = Modifier.fillMaxWidth(),
+                    transitionSpec = {
+                        (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = ExpressiveMotion.defaultSpatial(),
+                        )).togetherWith(
+                            fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = ExpressiveMotion.defaultSpatial(),
+                            ),
+                        ).using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
+                    },
+                    label = "previewSize",
+                ) { activeSize ->
+                    val previewMaxWidth = when (activeSize) {
+                        PreviewSize.SMALL -> 226.dp
+                        PreviewSize.PORTRAIT -> 160.dp
+                        else -> 376.dp
+                    }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        WallpaperBackdrop(
+                            surface = if (layout == WidgetLayout.CLASSIC) Modifier.cuttingMat() else Modifier,
+                            modifier = if (isProfile) Modifier.widthIn(max = previewMaxWidth)
+                                else Modifier,
+                            contentPadding = if (isProfile) PaddingValues(8.dp)
+                                else PaddingValues(horizontal = 16.dp, vertical = 22.dp),
+                        ) {
+                            WidgetPreview(
+                                design = design,
+                                data = data,
+                                avatar = if (realData != null) avatar else null,
+                                widthDp = activeSize.widthDp,
+                                heightDp = activeSize.heightDp,
+                                inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                                    else inbox.takeIf { layout.isReviewWidget },
+                                modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(activeSize.widthDp / activeSize.heightDp)
+                                    else Modifier.fillMaxWidth().height(when (activeSize) {
+                                        PreviewSize.PORTRAIT -> 320.dp
+                                        PreviewSize.LARGE -> 250.dp
+                                        else -> 180.dp
+                                    }),
+                                maxScale = if (isProfile) 1.25f else 1f,
+                                onRefresh = if (canRefreshGraph) {
+                                    {
+                                        if (Repository.refreshState.value !is RefreshState.Loading) {
+                                            graphRefreshRequested = true
+                                            Repository.refreshAsync()
+                                        }
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
-                if (realData == null && !design.layout.isReviewWidget) {
+                val isGraphLoading = canRefreshGraph && graphRefreshRequested && refreshState == RefreshState.Loading
+                if (isGraphLoading) {
+                    WavyLinearProgressIndicator(Modifier.padding(bottom = 6.dp))
+                }
+                val graphStatus = if (canRefreshGraph && graphRefreshRequested) {
+                    when (val status = refreshState) {
+                        RefreshState.Loading -> "Updating activity?"
+                        is RefreshState.Failed -> status.message
+                        RefreshState.Idle -> null
+                    }
+                } else null
+                if (graphStatus != null) {
+                    Text(
+                        graphStatus,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppTheme.colors.textSecondary,
+                    )
+                } else if (realData == null && !design.layout.isReviewWidget) {
                     Text("Example data · Refresh Stats to load your activity", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
                 }
                 if (layout.hasReviewColors && inbox.results == null) {
@@ -376,6 +440,46 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
     }
 }
 
+private fun Modifier.cuttingMat() = drawBehind {
+    val surface = Color(0xFF195541)
+    val edge = Color(0xFF0E382D)
+    val ink = Color(0xFFC0E2CA)
+    drawRect(Brush.linearGradient(listOf(surface, edge)))
+    val margin = 8.dp.toPx()
+    val pitch = 12.dp.toPx()
+    val stroke = 0.75.dp.toPx()
+    val right = size.width - margin
+    val bottom = size.height - margin
+    drawRect(
+        color = ink.copy(alpha = 0.48f),
+        topLeft = Offset(margin, margin),
+        size = Size(right - margin, bottom - margin),
+        style = Stroke(stroke),
+    )
+
+    val columns = ((right - margin) / pitch).toInt()
+    val rows = ((bottom - margin) / pitch).toInt()
+    for (column in 1..columns) {
+        val x = margin + column * pitch
+        val major = column % 5 == 0
+        drawLine(ink.copy(alpha = if (major) 0.35f else 0.20f), Offset(x, margin), Offset(x, bottom), stroke)
+        val tick = if (major) 7.dp.toPx() else 4.dp.toPx()
+        drawLine(ink.copy(alpha = 0.58f), Offset(x, margin), Offset(x, margin - tick), stroke)
+        drawLine(ink.copy(alpha = 0.58f), Offset(x, bottom), Offset(x, bottom + tick), stroke)
+    }
+    for (row in 1..rows) {
+        val y = margin + row * pitch
+        val major = row % 5 == 0
+        drawLine(ink.copy(alpha = if (major) 0.35f else 0.20f), Offset(margin, y), Offset(right, y), stroke)
+        val tick = if (major) 7.dp.toPx() else 4.dp.toPx()
+        drawLine(ink.copy(alpha = 0.58f), Offset(margin, y), Offset(margin - tick, y), stroke)
+        drawLine(ink.copy(alpha = 0.58f), Offset(right, y), Offset(right + tick, y), stroke)
+    }
+    val diagonal = minOf(right - margin, bottom - margin)
+    drawLine(ink.copy(alpha = 0.38f), Offset(margin, bottom), Offset(margin + diagonal, bottom - diagonal), stroke)
+    drawLine(ink.copy(alpha = 0.38f), Offset(right, margin), Offset(right - diagonal, margin + diagonal), stroke)
+}
+
 /** Both profile providers belong to the same editor, regardless of preview orientation. */
 internal fun editorWidgetKinds(layout: WidgetLayout, previewSize: PreviewSize): Set<WidgetKind> =
     if (layout == WidgetLayout.PROFILE) {
@@ -470,7 +574,22 @@ private fun PaletteRow(design: WidgetDesign, onSelect: (String) -> Unit, onCusto
 
 @Composable
 private fun Swatch(label: String, levels: List<Color>, selected: Boolean, showEdit: Boolean, onClick: () -> Unit) {
-    val ring by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else AppTheme.colors.hairline, label = "ring")
+    val ring by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = ExpressiveMotion.defaultEffects(),
+        label = "ring",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (selected) 20.dp else 14.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "swatchCorner",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "swatchScale",
+    )
+    val swatchShape = RoundedCornerShape(corner)
     Column(
         Modifier
             .widthIn(min = 72.dp, max = 100.dp)
@@ -483,10 +602,14 @@ private fun Swatch(label: String, levels: List<Color>, selected: Boolean, showEd
         Box(
             Modifier
                 .size(56.dp)
-                .border(selectionBorder(selected), ring, MaterialTheme.shapes.medium)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .border(selectionBorder(selected), ring, swatchShape)
                 .padding(6.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(AppTheme.colors.raised),
+                .clip(RoundedCornerShape((corner - 6.dp).coerceAtLeast(8.dp)))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             // A 2×2 mini graph of the palette's four intensities.
@@ -591,12 +714,23 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats:
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            featuredTitles[index],
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal),
-                            color = onHero,
-                        )
+                        AnimatedContent(
+                            targetState = index,
+                            modifier = Modifier.weight(1f),
+                            transitionSpec = {
+                                fadeIn(ExpressiveMotion.defaultEffects()).togetherWith(
+                                    fadeOut(ExpressiveMotion.fastEffects()),
+                                )
+                            },
+                            label = "heroTitle",
+                        ) { targetIndex ->
+                            Text(
+                                featuredTitles[targetIndex],
+                                modifier = Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal),
+                                color = onHero,
+                            )
+                        }
                         HeroNavigation("Previous widget", previous = true) { index = (index + featuredWidgets.lastIndex) % featuredWidgets.size }
                         HeroNavigation("Next widget", previous = false) { index = (index + 1) % featuredWidgets.size }
                     }
@@ -605,26 +739,61 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats:
                         style = MaterialTheme.typography.bodySmall,
                         color = onHero,
                     )
-                    WidgetPreview(
-                        design.copy(layout = previewLayout), data ?: SampleData.userData, avatar,
-                        previewSize.widthDp, previewSize.heightDp, modifier = Modifier.fillMaxWidth(),
-                        dark = true, maxScale = 1.6f,
-                    )
+                    AnimatedContent(
+                        targetState = index,
+                        modifier = Modifier.fillMaxWidth(),
+                        transitionSpec = {
+                            (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
+                                initialScale = 0.94f,
+                                animationSpec = ExpressiveMotion.defaultSpatial(),
+                            )).togetherWith(
+                                fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
+                                    targetScale = 0.96f,
+                                    animationSpec = ExpressiveMotion.defaultSpatial(),
+                                ),
+                            )
+                        },
+                        label = "heroPreview",
+                    ) { targetIndex ->
+                        val targetLayout = featuredWidgets[targetIndex]
+                        val targetPreviewLayout = if (targetLayout == WidgetLayout.CLASSIC) design.contributionLayout else targetLayout
+                        WidgetPreview(
+                            design.copy(layout = targetPreviewLayout), data ?: SampleData.userData, avatar,
+                            previewSize.widthDp, previewSize.heightDp, modifier = Modifier.fillMaxWidth(),
+                            dark = true, maxScale = 1.6f,
+                        )
+                    }
                     if (data == null) Text("Example data", style = MaterialTheme.typography.labelSmall, color = onHero)
                     LazyRow(
                         Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(featuredLabels.size) { position ->
+                            val isSelected = index == position
+                            val pillCorner by animateDpAsState(
+                                targetValue = if (isSelected) 24.dp else 14.dp,
+                                animationSpec = ExpressiveMotion.fastSpatial(),
+                                label = "heroPillCorner",
+                            )
+                            val pillColor by animateColorAsState(
+                                targetValue = if (isSelected) accent else heroBase,
+                                animationSpec = ExpressiveMotion.defaultEffects(),
+                                label = "heroPillColor",
+                            )
+                            val pillContent by animateColorAsState(
+                                targetValue = if (isSelected) colors.onPrimary else onHero,
+                                animationSpec = ExpressiveMotion.defaultEffects(),
+                                label = "heroPillContent",
+                            )
                             Surface(
-                                color = if (index == position) accent else heroBase,
-                                contentColor = if (index == position) colors.onPrimary else onHero,
-                                shape = MaterialTheme.shapes.small,
+                                color = pillColor,
+                                contentColor = pillContent,
+                                shape = RoundedCornerShape(pillCorner),
                                 border = BorderStroke(1.dp, accent.copy(alpha = .55f)),
                             ) {
                                 Box(
-                                    Modifier.selectable(index == position, role = Role.RadioButton) { index = position }
-                                        .heightIn(min = 48.dp).padding(horizontal = 10.dp),
+                                    Modifier.selectable(isSelected, role = Role.RadioButton) { index = position }
+                                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center,
                                 ) { Text(featuredLabels[position], style = MaterialTheme.typography.labelMedium) }
                             }
@@ -695,9 +864,9 @@ private fun HeroNavigation(label: String, previous: Boolean, onClick: () -> Unit
 private fun ShelfAction(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick, modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.heightIn(min = 60.dp).padding(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -873,11 +1042,35 @@ private fun NumberFontChoice(onSelect: (NumberFont) -> Unit) {
 private fun FontCard(font: NumberFont, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val family = remember(font) { numberFontFamily(context, font) }
-    val shape = MaterialTheme.shapes.medium
-    val border by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else AppTheme.colors.hairline, label = "font")
+    val corner by animateDpAsState(
+        targetValue = if (selected) 22.dp else 14.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "fontCorner",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.02f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "fontScale",
+    )
+    val shape = RoundedCornerShape(corner)
+    val border by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = ExpressiveMotion.defaultEffects(),
+        label = "font",
+    )
+    val container by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = ExpressiveMotion.defaultEffects(),
+        label = "fontBg",
+    )
     Column(
         modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
+            .background(container)
             .border(selectionBorder(selected), border, shape)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(14.dp),
@@ -949,6 +1142,9 @@ private fun ReviewInboxSection(inbox: ReviewInboxState) {
     }
     SectionCard(title = "Review requests", subtitle = "Open pull requests in public repositories waiting for your review.") {
         val results = inbox.results
+        if (refreshing || (inbox.username.isNotBlank() && results == null && !inbox.failed)) {
+            WavyLinearProgressIndicator(Modifier.padding(bottom = 8.dp))
+        }
         when {
             inbox.username.isBlank() -> Text("Connect a GitHub profile to check for review requests.")
             inbox.failed && results == null -> Text("Couldn’t check for review requests.")

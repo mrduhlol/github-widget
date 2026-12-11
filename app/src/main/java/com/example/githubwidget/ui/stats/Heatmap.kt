@@ -3,6 +3,8 @@ package com.example.githubwidget.ui.stats
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,11 +23,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.Day
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.widget.GraphPainter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -260,7 +265,11 @@ internal fun YearHeatmap(
         FlowRow(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { choosingDate = true }, enabled = days.isNotEmpty()) { Text("Find date") }
+            FilledTonalButton(
+                onClick = { choosingDate = true },
+                enabled = days.isNotEmpty(),
+                shape = CircleShape,
+            ) { Text("Find date") }
             Legend(levels, radiusFraction, Modifier.heightIn(min = 48.dp))
         }
     }
@@ -312,7 +321,12 @@ private fun SelectedDayLine(selected: LocalDate?, byDate: Map<LocalDate, Day>) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     AnimatedContent(
         targetState = selected,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = {
+            (fadeIn(ExpressiveMotion.defaultEffects()) +
+                slideInVertically(ExpressiveMotion.fastSpatial()) { it / 4 }) togetherWith
+                (fadeOut(ExpressiveMotion.defaultEffects()) +
+                    slideOutVertically(ExpressiveMotion.fastSpatial()) { -it / 4 })
+        },
         label = "selectedDay",
         modifier = Modifier.heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) { date ->

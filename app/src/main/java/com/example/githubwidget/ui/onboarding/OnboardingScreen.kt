@@ -3,8 +3,6 @@ package com.example.githubwidget.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,8 +10,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -91,6 +89,7 @@ import com.example.githubwidget.ui.components.SecondaryButton
 import com.example.githubwidget.ui.components.WallpaperBackdrop
 import com.example.githubwidget.ui.components.WidgetPreview
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.ui.theme.GhTheme
 import com.example.githubwidget.ui.theme.numberFontFamily
 import com.example.githubwidget.widget.WidgetUpdater
@@ -144,8 +143,8 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                 transitionSpec = {
                     val forward = targetState.ordinal > initialState.ordinal
                     val dir = if (forward) 1 else -1
-                    (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { dir * it / 4 } + fadeIn(tween(260, 60)))
-                        .togetherWith(slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -dir * it / 4 } + fadeOut(tween(180)))
+                    (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 4 } + fadeIn(ExpressiveMotion.defaultEffects()))
+                        .togetherWith(slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 4 } + fadeOut(ExpressiveMotion.fastEffects()))
                 },
                 label = "onboardingStep",
             ) { s ->
@@ -223,13 +222,20 @@ private fun AppIntroduction() {
     val context = LocalContext.current
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                AppIcons.Octocat,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        AppIcons.Octocat,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
             Text(
                 "GH Widgets",
                 style = MaterialTheme.typography.titleLarge,
@@ -254,8 +260,7 @@ private fun AppIntroduction() {
         Surface(
             modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = AppTheme.colors.raised,
-            border = BorderStroke(1.dp, AppTheme.colors.hairline),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(Modifier.padding(12.dp)) {
                 WallpaperBackdrop(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
@@ -438,8 +443,7 @@ private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () ->
             Spacer(Modifier.height(20.dp))
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
-                color = AppTheme.colors.card,
-                border = BorderStroke(1.dp, AppTheme.colors.hairline),
+                color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(lookup.avatar, displayName, 56.dp)

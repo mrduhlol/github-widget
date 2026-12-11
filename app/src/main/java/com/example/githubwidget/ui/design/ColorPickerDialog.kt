@@ -1,5 +1,7 @@
 package com.example.githubwidget.ui.design
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,21 +12,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,10 +36,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import kotlin.math.roundToInt
 
 private val quickColors = listOf(
@@ -68,27 +76,53 @@ fun ColorPickerDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AppTheme.colors.card,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text("Pick a color", style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Box(
-                    Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium)
-                        .background(color).border(1.dp, AppTheme.colors.textSecondary, MaterialTheme.shapes.medium),
-                )
-                Text(
-                    "Selected color: ${colorHex(color.toArgb())}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.textPrimary,
-                )
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium)
+                                .background(color).border(1.dp, AppTheme.colors.textSecondary, MaterialTheme.shapes.medium),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Selected color: ${colorHex(color.toArgb())}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppTheme.colors.textPrimary,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     quickColors.forEach { c ->
                         val selected = color.toArgb() == c
+                        val corner by animateDpAsState(
+                            targetValue = if (selected) 14.dp else 24.dp,
+                            animationSpec = ExpressiveMotion.fastSpatial(),
+                            label = "presetCorner",
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (selected) 1.06f else 1f,
+                            animationSpec = ExpressiveMotion.fastSpatial(),
+                            label = "presetScale",
+                        )
+                        val shape = RoundedCornerShape(corner)
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(Color(c))
-                                .border(2.dp, AppTheme.colors.textSecondary, CircleShape)
+                            Modifier.size(48.dp)
+                                .graphicsLayer { scaleX = scale; scaleY = scale }
+                                .clip(shape)
+                                .background(Color(c))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.5.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else AppTheme.colors.textSecondary,
+                                    shape = shape,
+                                )
                                 .semantics { contentDescription = "Preset ${colorHex(c)}" }
                                 .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                     val h = FloatArray(3)
@@ -126,7 +160,11 @@ fun ColorPickerDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit
                 ) { value = it }
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(color.toArgb()) }) { Text("Use color", color = MaterialTheme.colorScheme.primary) } },
+        confirmButton = {
+            Button(onClick = { onPick(color.toArgb()) }, shape = CircleShape) {
+                Text("Use color")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AppTheme.colors.textSecondary) } },
     )
 }

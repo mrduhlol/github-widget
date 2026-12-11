@@ -1,8 +1,6 @@
 package com.example.githubwidget.ui.stats
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import java.text.NumberFormat
 
 /**
@@ -50,7 +49,7 @@ internal fun BarChart(
     val accent = MaterialTheme.colorScheme.primary
     val muted = accent.copy(alpha = if (AppTheme.colors.isDark) 0.22f else 0.18f)
     val grow = remember(values) { Animatable(0f) }
-    LaunchedEffect(values) { grow.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(values) { grow.animateTo(1f, ExpressiveMotion.slowSpatial()) }
 
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -77,7 +76,7 @@ internal fun BarChart(
                             Modifier
                                 .fillMaxWidth()
                                 .height(h)
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                                 .background(if (isTop) accent else muted),
                         )
                     }

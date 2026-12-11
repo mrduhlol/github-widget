@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -39,7 +41,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,12 +77,14 @@ import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
+import com.example.githubwidget.ui.components.ExpressiveLoadingIndicator
 import com.example.githubwidget.ui.components.Hairline
 import com.example.githubwidget.ui.components.NavRow
 import com.example.githubwidget.ui.components.ScreenHeader
 import com.example.githubwidget.ui.components.SecondaryButton
 import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -195,10 +200,9 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     onClick = { if (!loading) Repository.refreshAsync(includeReviewWidgets = true) },
                     trailing = if (loading) {
                         {
-                            CircularProgressIndicator(
+                            ExpressiveLoadingIndicator(
                                 Modifier.padding(end = 4.dp).size(20.dp),
                                 color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp,
                             )
                         }
                     } else {
@@ -395,10 +399,9 @@ private fun UpdateCheckRow(currentVersion: String?) {
         },
         trailing = if (checking) {
             {
-                CircularProgressIndicator(
+                ExpressiveLoadingIndicator(
                     Modifier.padding(end = 4.dp).size(20.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp,
                 )
             }
         } else {
@@ -442,8 +445,9 @@ private fun SettingsGroup(
             color = AppTheme.colors.textPrimary,
         )
         Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = AppTheme.colors.card,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), content = content)
         }
@@ -467,7 +471,11 @@ private val FAQS = listOf(
 @Composable
 private fun FaqItem(question: String, answer: String) {
     var open by rememberSaveable(question) { mutableStateOf(false) }
-    val rotation by animateFloatAsState(if (open) 90f else 0f, label = "faqChevron")
+    val rotation by animateFloatAsState(
+        targetValue = if (open) 90f else 0f,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "faqChevron",
+    )
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -492,7 +500,11 @@ private fun FaqItem(question: String, answer: String) {
                 tint = AppTheme.colors.textTertiary,
             )
         }
-        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        AnimatedVisibility(
+            open,
+            enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(ExpressiveMotion.defaultSpatial()),
+            exit = fadeOut(ExpressiveMotion.defaultEffects()) + shrinkVertically(ExpressiveMotion.defaultSpatial()),
+        ) {
             Text(
                 answer,
                 style = MaterialTheme.typography.bodyMedium,
@@ -521,12 +533,20 @@ private fun ConfirmDialog(
         title = { Text(title, style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary) },
         text = { Text(body, style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.textSecondary) },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(
-                    confirm,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (danger) AppTheme.colors.danger else MaterialTheme.colorScheme.primary,
-                )
+            Button(
+                onClick = onConfirm,
+                shape = CircleShape,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = if (danger) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) {
+                Text(confirm, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {

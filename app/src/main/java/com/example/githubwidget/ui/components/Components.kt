@@ -3,12 +3,24 @@ package com.example.githubwidget.ui.components
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.animation.ValueAnimator
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,14 +55,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -71,9 +90,15 @@ import com.example.githubwidget.data.UserData
 import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.ui.theme.GhTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import com.example.githubwidget.widget.GraphPainter
 import com.example.githubwidget.widget.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------------ layout
@@ -136,8 +161,8 @@ fun SectionCard(
         }
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            color = AppTheme.colors.card,
-            border = BorderStroke(1.dp, AppTheme.colors.hairline),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         ) {
             Column(Modifier.fillMaxWidth().padding(contentPadding)) {
                 if (subtitle != null) {
@@ -176,7 +201,131 @@ fun Field(label: String, modifier: Modifier = Modifier, hint: String? = null, co
 
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(AppTheme.colors.hairline))
+    Box(modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
+}
+
+/**
+ * Material Design 3 Expressive segmented list group: outer items have large
+ * 24dp corners, inner edges have crisp 6dp corners, separated by 2dp canvas gaps.
+ */
+@Composable
+fun SegmentedListGroup(
+    itemCount: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    itemContent: @Composable (index: Int) -> Unit,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (index in 0 until itemCount) {
+            val top = if (index == 0) 24.dp else 6.dp
+            val bottom = if (index == itemCount - 1) 24.dp else 6.dp
+            Surface(
+                shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+                color = containerColor,
+            ) {
+                itemContent(index)
+            }
+        }
+    }
+}
+
+/**
+ * Material Design 3 Expressive organic morphing loading indicator.
+ * Renders a smoothly rotating scalloped polygon that breathes gently.
+ */
+@Composable
+fun ExpressiveLoadingIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+    val transition = rememberInfiniteTransition(label = "expressiveLoading")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1800, easing = LinearEasing)),
+        label = "angle",
+    )
+    val morph by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "morph",
+    )
+    val effectiveAngle = if (animate) angle else 0f
+    val effectiveMorph = if (animate) morph else 0.5f
+
+    Canvas(modifier.size(24.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val baseRadius = size.minDimension * 0.40f
+        val amplitude = size.minDimension * (0.06f + 0.05f * effectiveMorph)
+        val lobes = 6
+        val steps = 72
+        val path = Path()
+        for (i in 0..steps) {
+            val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
+            val r = baseRadius + amplitude * cos(lobes * theta)
+            val x = cx + r * cos(theta)
+            val y = cy + r * sin(theta)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        rotate(effectiveAngle) {
+            drawPath(path = path, color = color)
+        }
+    }
+}
+
+/**
+ * Material Design 3 Expressive wavy indeterminate linear progress bar.
+ */
+@Composable
+fun WavyLinearProgressIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+    val transition = rememberInfiniteTransition(label = "wavyProgress")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(durationMillis = 950, easing = LinearEasing)),
+        label = "phase",
+    )
+    val effectivePhase = if (animate) phase else 0f
+    Canvas(modifier.fillMaxWidth().height(10.dp)) {
+        val midY = size.height / 2f
+        val strokeWidth = 3.dp.toPx()
+        val amplitude = (size.height - strokeWidth) * 0.36f
+        val wavelength = 24.dp.toPx().coerceAtLeast(12f)
+        drawLine(
+            color = trackColor,
+            start = androidx.compose.ui.geometry.Offset(0f, midY),
+            end = androidx.compose.ui.geometry.Offset(size.width, midY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        val path = Path()
+        val stepPx = 3f
+        var x = 0f
+        var first = true
+        while (x <= size.width) {
+            val y = midY + amplitude * sin((x / wavelength) * (2f * PI.toFloat()) - effectivePhase)
+            if (first) {
+                path.moveTo(x, y)
+                first = false
+            } else {
+                path.lineTo(x, y)
+            }
+            x += stepPx
+        }
+        drawPath(path = path, color = color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
+    }
 }
 
 /** Uses the phone width while keeping wider-screen margins intact. */
@@ -189,10 +338,9 @@ fun phoneContentGutter(wide: Dp): Dp = when (LocalConfiguration.current.screenWi
 
 // ------------------------------------------------------------------ buttons
 
-private val ActionButtonShape = RoundedCornerShape(14.dp)
-private val ActionButtonPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+private val ActionButtonPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
 
-/** Full-width primary action with a stable label while it loads. */
+/** Full-width primary action with MD3E pill-to-squircle press morphing and expressive loading. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -203,11 +351,27 @@ fun PrimaryButton(
     loading: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 14.dp else 28.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "primaryCorner",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "primaryScale",
+    )
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = ActionButtonShape,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .graphicsLayer(scaleX = scale, scaleY = scale),
+        shape = RoundedCornerShape(corner),
         contentPadding = ActionButtonPadding,
         colors = ButtonDefaults.buttonColors(
             disabledContainerColor = if (loading) scheme.primary else scheme.onSurface.copy(alpha = 0.12f),
@@ -215,7 +379,7 @@ fun PrimaryButton(
         ),
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = scheme.onPrimary, strokeWidth = 2.dp)
+            ExpressiveLoadingIndicator(Modifier.size(20.dp), color = scheme.onPrimary)
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -233,11 +397,26 @@ fun SecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 14.dp else 26.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "secondaryCorner",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "secondaryScale",
+    )
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 52.dp),
-        shape = ActionButtonShape,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .graphicsLayer(scaleX = scale, scaleY = scale),
+        shape = RoundedCornerShape(corner),
         contentPadding = ActionButtonPadding,
     ) {
         if (icon != null) {
@@ -269,8 +448,8 @@ fun <T> SegmentedChoice(
         val columns = ((options.size + rowCount - 1) / rowCount).coerceAtLeast(1)
         Column(
             Modifier.fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
-                .background(AppTheme.colors.raised)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -279,17 +458,26 @@ fun <T> SegmentedChoice(
                     row.forEach { option ->
                         val isSelected = option == selected
                         val background by animateColorAsState(
-                            if (isSelected) AppTheme.colors.card else Color.Transparent, label = "segmentBackground",
+                            if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = ExpressiveMotion.defaultEffects(),
+                            label = "segmentBackground",
                         )
                         val foreground by animateColorAsState(
-                            if (isSelected) AppTheme.colors.textPrimary else AppTheme.colors.textSecondary, label = "segmentText",
+                            if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else AppTheme.colors.textSecondary,
+                            animationSpec = ExpressiveMotion.defaultEffects(),
+                            label = "segmentText",
+                        )
+                        val corner by animateDpAsState(
+                            targetValue = if (isSelected) 22.dp else 12.dp,
+                            animationSpec = ExpressiveMotion.fastSpatial(),
+                            label = "segmentCorner",
                         )
                         Box(
                             Modifier.weight(1f).heightIn(min = 48.dp)
-                                .clip(MaterialTheme.shapes.medium)
+                                .clip(RoundedCornerShape(corner))
                                 .background(background)
                                 .selectable(isSelected, role = Role.RadioButton) { onSelect(option) }
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -455,16 +643,30 @@ fun WidgetPreview(
     contentDescription: String? = "Widget preview",
     weeklyGoalPreviewDate: java.time.LocalDate? = null,
     maxScale: Float = 1f,
+    onRefresh: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val font by Repository.numberFont.collectAsState()
-    val bitmap by produceState<ImageBitmap?>(null, design, data, avatar, widthDp, heightDp, dark, font, inbox, weeklyGoalPreviewDate) {
-        value = withContext(Dispatchers.Default) {
+    var replayStarted by remember { mutableStateOf<Long?>(null) }
+    val bitmap by produceState<ImageBitmap?>(
+        null, design, data, avatar, widthDp, heightDp, dark, font, inbox, weeklyGoalPreviewDate, replayStarted,
+    ) {
+        suspend fun render(elapsed: Long?) = withContext(Dispatchers.Default) {
             WidgetRenderer.render(
                 context, design, data, avatar, widthDp, heightDp, dark, font = font, inbox = inbox,
-                weeklyGoalPreviewDate = weeklyGoalPreviewDate,
+                weeklyGoalPreviewDate = weeklyGoalPreviewDate, replayElapsedMs = elapsed,
             ).asImageBitmap()
         }
+
+        replayStarted?.let { started ->
+            var elapsed = SystemClock.uptimeMillis() - started
+            while (elapsed < GraphPainter.REPLAY_DURATION_MS) {
+                value = render(elapsed)
+                delay(32)
+                elapsed = SystemClock.uptimeMillis() - started
+            }
+        }
+        value = render(null)
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         var scale = minOf(maxScale, maxWidth.value / widthDp)
@@ -473,9 +675,18 @@ fun WidgetPreview(
         val h = (heightDp * scale).dp
         val shown = bitmap
         if (shown != null) {
-            Image(shown, contentDescription = contentDescription, modifier = Modifier.size(w, h))
+            val refreshAction = if (onRefresh == null) Modifier else Modifier.clickable(
+                onClickLabel = "Refresh contributions",
+                role = Role.Button,
+            ) {
+                if (ValueAnimator.areAnimatorsEnabled()) replayStarted = SystemClock.uptimeMillis()
+                onRefresh()
+            }
+            Image(shown, contentDescription = contentDescription, modifier = Modifier.size(w, h).then(refreshAction))
         } else {
-            Spacer(Modifier.size(w, h))
+            Box(Modifier.size(w, h), contentAlignment = Alignment.Center) {
+                ExpressiveLoadingIndicator(Modifier.size(28.dp))
+            }
         }
     }
 }
@@ -488,19 +699,26 @@ fun WidgetPreview(
 fun WallpaperBackdrop(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 22.dp),
+    surface: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    // Soft periwinkle wash built only from theme tokens: card melting into raised,
-    // with a faint primary glow so see-through widget backgrounds preview faithfully.
-    val brush = androidx.compose.ui.graphics.Brush.linearGradient(
-        listOf(AppTheme.colors.card, AppTheme.colors.raised),
+    // Rich ambient wash with a subtle primary glow so widget previews feel sculpted and alive.
+    val scheme = MaterialTheme.colorScheme
+    val baseBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(scheme.surfaceContainerLow, scheme.surfaceContainerHighest),
+    )
+    val glowBrush = androidx.compose.ui.graphics.Brush.radialGradient(
+        colors = listOf(scheme.primary.copy(alpha = if (AppTheme.colors.isDark) 0.16f else 0.10f), Color.Transparent),
+        radius = 620f,
     )
     Box(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
-            .background(brush)
-            .border(1.dp, AppTheme.colors.hairline, MaterialTheme.shapes.extraLarge)
+            .background(baseBrush)
+            .background(glowBrush)
+            .then(surface)
+            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.65f), MaterialTheme.shapes.extraLarge)
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
@@ -511,7 +729,11 @@ fun WallpaperBackdrop(
 /** Animated border width for selectable cards. */
 @Composable
 fun selectionBorder(selected: Boolean): Dp {
-    val w by animateDpAsState(if (selected) 2.dp else 1.dp, label = "border")
+    val w by animateDpAsState(
+        if (selected) 2.dp else 1.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "border",
+    )
     return w
 }
 

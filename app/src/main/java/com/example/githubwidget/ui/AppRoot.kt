@@ -8,8 +8,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -69,6 +75,7 @@ import com.example.githubwidget.ui.onboarding.OnboardingScreen
 import com.example.githubwidget.ui.settings.SettingsScreen
 import com.example.githubwidget.ui.stats.StatsScreen
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 
 enum class Tab(val label: String, val icon: ImageVector) {
     WIDGET("Widget", AppIcons.Widget),
@@ -232,8 +239,9 @@ private fun MainTabs(
     onWidgetDetail: (WidgetLayout?, PreviewSize) -> Unit,
 ) {
     val colors = AppTheme.colors
-    val accent = MaterialTheme.colorScheme.primary
-    val selection = MaterialTheme.colorScheme.primaryContainer
+    val scheme = MaterialTheme.colorScheme
+    val accent = scheme.onPrimaryContainer
+    val selection = scheme.primaryContainer
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         Scaffold(
@@ -241,23 +249,41 @@ private fun MainTabs(
             containerColor = colors.canvas,
             bottomBar = {
                 if (!useRail) {
-                    Column {
-                        HorizontalDivider(color = colors.hairline)
-                        NavigationBar(containerColor = colors.card, tonalElevation = 0.dp) {
-                            Tab.entries.forEach { destination ->
-                                NavigationBarItem(
-                                    selected = destination == tab,
-                                    onClick = { onTab(destination) },
-                                    icon = { Icon(destination.icon, contentDescription = null) },
-                                    label = { DestinationLabel(destination, destination == tab) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = accent,
-                                        selectedTextColor = accent,
-                                        indicatorColor = selection,
-                                        unselectedIconColor = colors.textSecondary,
-                                        unselectedTextColor = colors.textSecondary,
-                                    ),
-                                )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                            shape = RoundedCornerShape(32.dp),
+                            color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                            border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
+                            shadowElevation = 10.dp,
+                            tonalElevation = 3.dp,
+                        ) {
+                            NavigationBar(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            ) {
+                                Tab.entries.forEach { destination ->
+                                    NavigationBarItem(
+                                        selected = destination == tab,
+                                        onClick = { onTab(destination) },
+                                        icon = { Icon(destination.icon, contentDescription = null) },
+                                        label = { DestinationLabel(destination, destination == tab) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = accent,
+                                            selectedTextColor = accent,
+                                            indicatorColor = selection,
+                                            unselectedIconColor = colors.textSecondary,
+                                            unselectedTextColor = colors.textSecondary,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -267,7 +293,7 @@ private fun MainTabs(
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = colors.card,
+                        containerColor = scheme.surfaceContainer,
                         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                     ) {
                         Tab.entries.forEach { destination ->
@@ -292,7 +318,11 @@ private fun MainTabs(
                     AnimatedContent(
                         tab,
                         modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = {
+                            (fadeIn(ExpressiveMotion.defaultEffects()) +
+                                scaleIn(initialScale = 0.97f, animationSpec = ExpressiveMotion.defaultSpatial())) togetherWith
+                                fadeOut(ExpressiveMotion.fastEffects())
+                        },
                         label = "tab",
                     ) { destination ->
                         val stateKey: Any = if (destination == Tab.WIDGET && widgetDetail != null) {

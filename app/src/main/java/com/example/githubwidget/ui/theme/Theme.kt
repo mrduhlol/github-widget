@@ -1,6 +1,8 @@
 package com.example.githubwidget.ui.theme
 
 import android.app.Activity
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -31,6 +33,20 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.design.Palettes
+
+/**
+ * Material Design 3 Expressive (MD3E) motion physics tokens.
+ * - Spatial springs carry subtle bounce for shape, scale, and position changes.
+ * - Effects springs are critically damped (no overshoot) for color and opacity.
+ */
+object ExpressiveMotion {
+    fun <T> fastSpatial(): SpringSpec<T> = spring(dampingRatio = 0.6f, stiffness = 800f)
+    fun <T> defaultSpatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+    fun <T> slowSpatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 200f)
+    fun <T> fastEffects(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
+    fun <T> defaultEffects(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
+    fun <T> slowEffects(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 800f)
+}
 
 /**
  * Extra colors Material doesn't have slots for. Read them with
@@ -97,28 +113,38 @@ private fun scheme(x: ExtraColors, accent: Color?): ColorScheme {
         readableAccent(it, contrastSurface, x.isDark)
     } ?: x.success
     val onPrimary = if (x.isDark) x.canvas else Color.White
+    val onPrimaryContainer = if (accent != null) x.textPrimary else if (x.isDark) Color(0xFFCFF7D3) else Color(0xFF0A3618)
+    val surfaceLowest = if (x.isDark) lerp(x.canvas, Color.Black, 0.25f) else Color.White
+    val surfaceLow = lerp(x.canvas, x.card, 0.78f)
+    val surfaceHigh = lerp(x.card, x.raised, 0.55f)
+    val tertiary = if (x.isDark) Color(0xFF79C0FF) else Color(0xFF0969DA)
+    val tertiaryContainer = lerp(x.card, tertiary, if (x.isDark) 0.18f else 0.12f)
     return base.copy(
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
-        onPrimaryContainer = if (accent != null) x.textPrimary else if (x.isDark) Color(0xFFCFF7D3) else Color(0xFF1F2328),
+        onPrimaryContainer = onPrimaryContainer,
         secondary = primary,
         onSecondary = onPrimary,
-        secondaryContainer = x.raised,
+        secondaryContainer = surfaceHigh,
         onSecondaryContainer = x.textPrimary,
+        tertiary = tertiary,
+        onTertiary = if (x.isDark) x.canvas else Color.White,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = x.textPrimary,
         background = x.canvas,
         onBackground = x.textPrimary,
         surface = x.card,
         onSurface = x.textPrimary,
         surfaceVariant = x.raised,
         onSurfaceVariant = x.textSecondary,
-        surfaceContainerLowest = x.card,
-        surfaceContainerLow = x.card,
+        surfaceContainerLowest = surfaceLowest,
+        surfaceContainerLow = surfaceLow,
         surfaceContainer = x.card,
-        surfaceContainerHigh = x.card,
+        surfaceContainerHigh = surfaceHigh,
         surfaceContainerHighest = x.raised,
         outline = x.hairline,
-        outlineVariant = x.hairline,
+        outlineVariant = lerp(x.card, x.hairline, 0.65f),
         error = x.danger,
         inverseSurface = x.textPrimary,
         inverseOnSurface = x.card,
@@ -161,7 +187,7 @@ private fun appTypography(display: FontFamily): Typography = Typography(
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )

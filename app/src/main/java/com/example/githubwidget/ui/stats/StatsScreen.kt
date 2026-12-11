@@ -1,6 +1,13 @@
 package com.example.githubwidget.ui.stats
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +34,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,9 +76,12 @@ import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
+import com.example.githubwidget.ui.components.ExpressiveLoadingIndicator
 import com.example.githubwidget.ui.components.PrimaryButton
 import com.example.githubwidget.ui.components.SectionCard
+import com.example.githubwidget.ui.components.SegmentedListGroup
 import com.example.githubwidget.ui.theme.AppTheme
+import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.ui.theme.numberFontFamily
 import java.text.NumberFormat
 import java.time.DayOfWeek
@@ -157,30 +166,42 @@ private fun StatsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item("header") {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Activity journal",
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = displayFamily),
-                        color = AppTheme.colors.textPrimary,
-                    )
-                    Text(
-                        if (refresh is RefreshState.Loading) "Updating activity…" else updatedText(data.fetchedAt, now),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AppTheme.colors.textSecondary,
-                    )
+            var lastError by remember { mutableStateOf("") }
+            if (refresh is RefreshState.Failed) lastError = refresh.message
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Activity journal",
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = displayFamily),
+                            color = AppTheme.colors.textPrimary,
+                        )
+                        Text(
+                            if (refresh is RefreshState.Loading) "Updating activity…" else updatedText(data.fetchedAt, now),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppTheme.colors.textSecondary,
+                        )
+                    }
+                    RefreshAction(refresh is RefreshState.Loading)
                 }
-                RefreshAction(refresh is RefreshState.Loading)
+                AnimatedVisibility(
+                    visible = refresh is RefreshState.Failed,
+                    enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(ExpressiveMotion.defaultSpatial()),
+                    exit = fadeOut(ExpressiveMotion.defaultEffects()) + shrinkVertically(ExpressiveMotion.defaultSpatial()),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(4.dp))
+                        ErrorBanner(lastError)
+                    }
+                }
             }
         }
-        if (refresh is RefreshState.Failed) {
-            item("error") { ErrorBanner(refresh.message) }
-        }
+        item("bento-highlights") { StatsBentoStrip(stats, numbersFamily) }
         // Scope the calendar and its saved state to the active account.
         // The heatmap itself saves its selected date, dialog visibility, and scroll position.
         item(key = "year:${data.contributions.username.lowercase(Locale.ROOT)}") {
@@ -214,15 +235,22 @@ private fun updatedText(fetchedAt: Long, now: Long): String {
 @Composable
 private fun RefreshAction(loading: Boolean) {
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        if (loading) {
-            CircularProgressIndicator(
-                Modifier.size(22.dp),
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 2.5.dp,
-            )
-        } else {
-            IconButton(onClick = { Repository.refreshAsync() }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = AppTheme.colors.textSecondary)
+        AnimatedContent(
+            targetState = loading,
+            transitionSpec = {
+                fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects())
+            },
+            label = "refreshAction",
+        ) { isLoading ->
+            if (isLoading) {
+                ExpressiveLoadingIndicator(
+                    Modifier.size(22.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                IconButton(onClick = { Repository.refreshAsync() }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = AppTheme.colors.textSecondary)
+                }
             }
         }
     }
@@ -259,6 +287,52 @@ private fun ErrorBanner(message: String) {
 }
 
 @Composable
+private fun StatsBentoStrip(stats: Stats, numbersFamily: FontFamily) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = MaterialTheme.shapes.large,
+            color = scheme.primaryContainer,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "CURRENT STREAK",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${stats.currentStreak}d",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = numbersFamily),
+                    color = scheme.onPrimaryContainer,
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = MaterialTheme.shapes.large,
+            color = scheme.surfaceContainerLow,
+            border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "TODAY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppTheme.colors.textTertiary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    formatInt(stats.today),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = numbersFamily),
+                    color = AppTheme.colors.textPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActivityCalendar(
     data: UserData,
     avatar: android.graphics.Bitmap?,
@@ -270,9 +344,9 @@ private fun ActivityCalendar(
     val login = data.profile?.login ?: data.contributions.username
     val name = data.profile?.displayName ?: login
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = AppTheme.colors.card,
-        border = BorderStroke(1.dp, AppTheme.colors.hairline),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
@@ -348,23 +422,23 @@ private fun ActivitySummary(stats: Stats, numbersFamily: FontFamily) {
         Metric("Active days", numbers.format(stats.activeDays), "of ${numbers.format(stats.trackedDays)} tracked"),
     )
     val stacked = LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(
             "Activity summary",
-            modifier = Modifier.semantics { heading() }.padding(bottom = 8.dp),
+            modifier = Modifier.semantics { heading() }.padding(start = 4.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleLarge,
             color = AppTheme.colors.textPrimary,
         )
-        metrics.forEach { metric ->
-            HorizontalDivider(color = AppTheme.colors.hairline)
+        SegmentedListGroup(itemCount = metrics.size) { index ->
+            val metric = metrics[index]
             if (stacked) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                     MetricLabel(metric)
                     MetricValue(metric, numbersFamily)
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -373,7 +447,6 @@ private fun ActivitySummary(stats: Stats, numbersFamily: FontFamily) {
                 }
             }
         }
-        HorizontalDivider(color = AppTheme.colors.hairline)
     }
 }
 
@@ -596,7 +669,7 @@ private fun EmptyState(username: String, loading: Boolean, failure: String?) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (loading) {
-                CircularProgressIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
+                ExpressiveLoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(20.dp))
                 Text(
                     "Loading your activity…",
