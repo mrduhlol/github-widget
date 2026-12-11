@@ -355,11 +355,11 @@ object WidgetRenderer {
             val stats = Stats.from(data.contributions)
             val wantHeader = design.showName || design.showAvatar || design.showTotal
             val wantFooter = design.showStreak || design.showToday
-            val headerH = dp(26f)
-            val footerH = dp(16f)
-            val gap = dp(10f)
+            val headerH = dp(if (hDp < 135f) 22f else 26f)
+            val footerH = dp(if (hDp < 135f) 14f else 16f)
+            val gap = dp(if (hDp < 135f) 7f else 10f)
             // Drop text rows before the graph gets too small to read.
-            val minGrid = dp(46f)
+            val minGrid = dp(38f)
             var header = wantHeader
             var footer = wantFooter
             fun gridH() = area.height() - (if (header) headerH + gap else 0f) - (if (footer) footerH + gap * 0.8f else 0f)

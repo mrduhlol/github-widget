@@ -296,9 +296,14 @@ object WidgetUpdater {
             Repository.hasUser -> WidgetRenderer.Placeholder.LOADING
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
-        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox)) {
+        val effectiveHeight = if (kind == WidgetKind.CONTRIBUTIONS && size.width >= 200f && size.height < 110f) {
+            110f
+        } else {
+            size.height
+        }
+        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, effectiveHeight, dark, pixelBudget, inbox)) {
             WidgetRenderer.render(
-                context, design, data, Repository.avatar.value, size.width, size.height, dark, placeholder,
+                context, design, data, Repository.avatar.value, size.width, effectiveHeight, dark, placeholder,
                 Repository.numberFont.value, maxPixels = pixelBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
             )
         }
