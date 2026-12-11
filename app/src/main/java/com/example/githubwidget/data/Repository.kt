@@ -98,7 +98,7 @@ object Repository {
     /** Safe to call many times (Application, widget provider, worker). Loads synchronously from disk. */
     @Synchronized
     fun init(context: Context) {
-        if (initialized) return
+        if (initialized && app === context.applicationContext) return
         app = context.applicationContext
         val prefs = prefs()
         _username.value = prefs.getString(KEY_USERNAME, "").orEmpty()
