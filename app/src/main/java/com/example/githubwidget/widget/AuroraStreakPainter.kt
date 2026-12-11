@@ -37,7 +37,9 @@ internal object AuroraStreakPainter {
         val surface = styleTokens?.cardColor ?: 0xFF15181C.toInt()
         val rawAccent = if (active) (styleTokens?.accent ?: design.auroraColor.accent) else muted
         val accent = if (styleTokens != null && ColorUtils.calculateContrast(rawAccent, surface) < 4.5) primary else rawAccent
-        val radius = minOf(styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp, width / 2, height / 2)
+        val radiusDp = if (design.corners == com.example.githubwidget.design.Corners.SHARP) 0f
+            else (styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp)
+        val radius = minOf(radiusDp, width / 2, height / 2)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val bounds = RectF(0f, 0f, width, height)
         if (styleRenderer != null && styleTokens != null) {

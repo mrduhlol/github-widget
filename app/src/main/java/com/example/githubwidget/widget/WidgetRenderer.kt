@@ -281,7 +281,8 @@ object WidgetRenderer {
         // ------------------------------------------------------------ card
 
         private fun cardRadius(rect: RectF): Float {
-            val radiusDp = styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp
+            val radiusDp = if (design.corners == com.example.githubwidget.design.Corners.SHARP) 0f
+                else (styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp)
             return minOf(dp(radiusDp), rect.width() / 2, rect.height() / 2)
         }
 

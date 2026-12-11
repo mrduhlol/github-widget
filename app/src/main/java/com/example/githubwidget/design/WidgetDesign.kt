@@ -44,6 +44,7 @@ enum class CellShape(val label: String, val radiusFraction: Float) {
 }
 
 enum class Corners(val label: String, val dp: Float) {
+    SHARP("Sharp", 0f),
     SUBTLE("Subtle", 10f),
     ROUND("Round", 22f),
     EXTRA("Extra", 32f),
