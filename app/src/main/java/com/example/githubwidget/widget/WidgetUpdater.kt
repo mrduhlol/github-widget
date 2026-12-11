@@ -236,7 +236,6 @@ object WidgetUpdater {
         fallback: SizeF = SizeF(320f, 160f),
     ): RemoteViews {
         val sizes = exactSizes(options)
-        val variantCount = if (sizes.isEmpty()) 2 else sizes.size
         val dm = context.resources.displayMetrics
         val colorVariants = if (Repository.design.value.background == Background.AUTO) 2 else 1
         // All size/color bitmaps share one RemoteViews memory allowance. Leave
@@ -244,36 +243,17 @@ object WidgetUpdater {
         val screenPixels = dm.widthPixels.toLong() * dm.heightPixels
         // Keep the repeated bitmap transfers small while the launcher displays the replay.
         val availablePixels = if (replayElapsedMs != null) minOf(screenPixels, REPLAY_PIXEL_BUDGET) else screenPixels
-        val pixelBudget = (availablePixels / (variantCount * colorVariants))
+        val pixelBudget = (availablePixels / colorVariants)
             .coerceIn(1L, 1_100_000L).toInt()
-        val portrait = legacySize(options, false, fallback)
-        val landscape = legacySize(options, true, fallback)
-        fun views(size: SizeF, landscapeMode: Boolean?): RemoteViews {
-            val normalized = normalizeHostSize(
-                size, dm.widthPixels / dm.density, dm.heightPixels / dm.density, dm.density, landscapeMode,
-            )
-            if (normalized != size) {
-                Log.w("GHWidget", "Corrected launcher bitmap size $size to $normalized; host key retained")
-            }
-            return buildSize(context, id, normalized, drawn, pixelBudget, kind, replayElapsedMs)
+        val landscape = isLandscape(context)
+        val activeSize = sizeDp(context, options, fallback)
+        val normalized = normalizeHostSize(
+            activeSize, dm.widthPixels / dm.density, dm.heightPixels / dm.density, dm.density, landscape,
+        )
+        if (normalized != activeSize) {
+            Log.w("GHWidget", "Corrected launcher bitmap size $activeSize to $normalized; host key retained")
         }
-        return if (android.os.Build.VERSION.SDK_INT >= 31 && sizes.isNotEmpty()) {
-            RemoteViews(sizes.associateWith { size ->
-                // Legacy bounds are integer dp; exact host dimensions can be fractional.
-                fun matches(bounds: SizeF) = kotlin.math.abs(size.width - bounds.width) <= 1f &&
-                    kotlin.math.abs(size.height - bounds.height) <= 1f
-                val landscapeMode = when {
-                    matches(portrait) && matches(landscape) -> isLandscape(context)
-                    matches(portrait) -> false
-                    matches(landscape) -> true
-                    else -> null
-                }
-                views(size, landscapeMode)
-            })
-        } else {
-            // Android 8–11 hosts select the appropriate variant when rotated.
-            RemoteViews(views(landscape, true), views(portrait, false))
-        }
+        return buildSize(context, id, normalized, drawn, pixelBudget, kind, replayElapsedMs)
     }
 
     private fun buildSize(
