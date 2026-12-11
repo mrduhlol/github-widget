@@ -2,8 +2,13 @@ package com.example.githubwidget.ui.stats
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,12 +74,29 @@ internal fun ShareStudioSheet(
     var config by remember { mutableStateOf(ShareConfig()) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var sharing by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var animProgress by remember { mutableStateOf(1f) }
+    val isAnimated = config.exportType != ExportType.PNG
 
     LaunchedEffect(config, data, avatar, design, numberFont) {
-        val rendered = withContext(Dispatchers.Default) {
-            ShareImage.render(context, data, avatar, design, numberFont, config)
+        if (!isAnimated) {
+            animProgress = 1f
+            preview = withContext(Dispatchers.Default) {
+                ShareImage.render(context, data, avatar, design, numberFont, config, 1f)
+            }
         }
-        preview = rendered
+    }
+
+    LaunchedEffect(isAnimated, config.template, config.format) {
+        if (!isAnimated) return@LaunchedEffect
+        val loopNs = 3_600_000_000L
+        var startNs = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (startNs == 0L) startNs = now
+                animProgress = ((now - startNs) % loopNs).toFloat() / loopNs.toFloat()
+            }
+        }
     }
 
     ModalBottomSheet(
@@ -112,40 +134,79 @@ internal fun ShareStudioSheet(
                     onClick = {
                         if (sharing) return@Button
                         sharing = true
+                        exportProgress = null
                         scope.launch {
-                            ShareImage.share(context, data, avatar, design, numberFont, config)
+                            ShareImage.share(context, data, avatar, design, numberFont, config) { done, total ->
+                                exportProgress = done to total
+                            }
                             sharing = false
+                            exportProgress = null
                         }
                     },
                     enabled = !sharing,
                     shape = RoundedCornerShape(999.dp),
                 ) {
-                    Text(if (sharing) "Sharing…" else "Share")
+                    val prog = exportProgress
+                    Text(
+                        when {
+                            !sharing -> "Share ${config.exportType.label}"
+                            prog != null -> "${prog.first}/${prog.second}"
+                            else -> "Rendering…"
+                        },
+                    )
                 }
             }
 
-            // Live poster preview
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AppTheme.colors.card),
-                contentAlignment = Alignment.Center,
-            ) {
-                val bmp = preview
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Share poster preview",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(config.format.width.toFloat() / config.format.height.toFloat()),
-                    )
-                } else {
-                    Spacer(Modifier.height(220.dp))
+            // Live poster preview (animated Canvas for GIF/MP4, Bitmap for PNG)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(AppTheme.colors.card),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ratio = config.format.width.toFloat() / config.format.height.toFloat()
+                    if (isAnimated) {
+                        Canvas(Modifier.fillMaxWidth().aspectRatio(ratio)) {
+                            drawIntoCanvas { canvas ->
+                                ShareImage.drawFrame(
+                                    canvas.nativeCanvas, context, data, avatar, design, numberFont, config, animProgress,
+                                )
+                            }
+                        }
+                    } else {
+                        val bmp = preview
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Share poster preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(ratio),
+                            )
+                        } else {
+                            Spacer(Modifier.height(220.dp))
+                        }
+                    }
                 }
+                if (isAnimated) {
+                    LinearProgressIndicator(
+                        progress = { animProgress },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+            }
+
+            // Export Type (PNG / GIF / MP4)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Export as", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                SegmentedChoice(
+                    options = ExportType.entries,
+                    selected = config.exportType,
+                    label = { it.label },
+                    onSelect = { config = config.copy(exportType = it) },
+                )
             }
 
             // 6 Templates

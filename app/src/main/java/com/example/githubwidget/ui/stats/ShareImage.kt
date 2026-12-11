@@ -58,10 +58,17 @@ enum class ShareHeadline(val label: String) {
     ACTIVE_DAYS("Active days"),
 }
 
+enum class ExportType(val label: String, val mimeType: String, val ext: String) {
+    PNG("PNG", "image/png", "png"),
+    GIF("GIF", "image/gif", "gif"),
+    MP4("MP4", "video/mp4", "mp4"),
+}
+
 data class ShareConfig(
     val template: ShareTemplate = ShareTemplate.EDITORIAL_DARK,
     val format: ShareFormat = ShareFormat.POST,
     val headline: ShareHeadline = ShareHeadline.TOTAL,
+    val exportType: ExportType = ExportType.PNG,
     val showProfile: Boolean = true,
     val showArchetype: Boolean = true,
     val showPeakCallout: Boolean = true,
@@ -120,16 +127,42 @@ internal object ShareImage {
         design: WidgetDesign,
         numberFont: NumberFont = NumberFont.SYSTEM,
         config: ShareConfig = ShareConfig(),
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): Boolean {
+        val type = config.exportType
         val file = runCatching {
-            val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont, config) }
-            withContext(Dispatchers.IO) {
-                val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-                File(dir, "my-github-year.png").also { f ->
-                    f.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                    bmp.recycle()
+            val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+            val out = File(dir, "my-github-year.${type.ext}")
+            when (type) {
+                ExportType.PNG -> {
+                    val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont, config, 1f) }
+                    withContext(Dispatchers.IO) {
+                        out.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                        bmp.recycle()
+                    }
+                }
+                ExportType.GIF -> withContext(Dispatchers.Default) {
+                    ShareGifEncoder.encodeGif(
+                        outputFile = out,
+                        width = config.format.width,
+                        height = config.format.height,
+                        onProgress = onProgress,
+                    ) { canvas, progress ->
+                        drawFrame(canvas, context, data, avatar, design, numberFont, config, progress)
+                    }
+                }
+                ExportType.MP4 -> withContext(Dispatchers.Default) {
+                    ShareVideoEncoder.encodeMp4(
+                        outputFile = out,
+                        width = config.format.width,
+                        height = config.format.height,
+                        onProgress = onProgress,
+                    ) { canvas, progress ->
+                        drawFrame(canvas, context, data, avatar, design, numberFont, config, progress)
+                    }
                 }
             }
+            out
         }.getOrNull() ?: return false
 
         return runCatching {
@@ -139,7 +172,7 @@ internal object ShareImage {
             val arch = archetype(stats)
             val caption = "My year on GitHub: $total contributions · ${stats.activeDays} active days · ${arch.badge}"
             val send = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
+                this.type = type.mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_TEXT, caption)
                 clipData = ClipData.newRawUri(null, uri)
@@ -158,11 +191,36 @@ internal object ShareImage {
         design: WidgetDesign,
         numberFont: NumberFont = NumberFont.SYSTEM,
         config: ShareConfig = ShareConfig(),
+        progress: Float = 1f,
     ): Bitmap {
         val w = config.format.width
         val h = config.format.height
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
+        drawFrame(Canvas(bmp), context, data, avatar, design, numberFont, config, progress)
+        return bmp
+    }
+
+    /** Deterministic single-frame renderer shared by live preview, PNG, GIF, and MP4. */
+    fun drawFrame(
+        c: Canvas,
+        context: Context,
+        data: UserData,
+        avatar: Bitmap?,
+        design: WidgetDesign,
+        numberFont: NumberFont = NumberFont.SYSTEM,
+        config: ShareConfig = ShareConfig(),
+        progress: Float = 1f,
+    ) {
+        val w = config.format.width
+        val h = config.format.height
+        val save = c.save()
+        if (c.width != w || c.height != h) {
+            c.scale(c.width.toFloat() / w, c.height.toFloat() / h)
+        }
+        val p = progress.coerceIn(0f, 1f)
+        // 0..0.68 = reveal/motion pass, 0.68..1.0 = crisp readable hold
+        val reveal = (p / 0.68f).coerceIn(0f, 1f)
+        val eased = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal)
         val theme = resolveTheme(context, design, config.template)
         val stats = Stats.from(data.contributions)
         val numbers = NumberFormat.getIntegerInstance()
@@ -225,11 +283,14 @@ internal object ShareImage {
             cursorY += if (isWide) 52f else 72f
         }
 
-        // 3. Hero number + Archetype badge
+        // 3. Hero number + Archetype badge (animated roll-up when p < 0.68)
+        val animTotal = if (p < 0.99f) (stats.total * eased).toInt() else stats.total
+        val animStreak = if (p < 0.99f) (stats.longestStreak * eased).toInt() else stats.longestStreak
+        val animActive = if (p < 0.99f) (stats.activeDays * eased).toInt() else stats.activeDays
         val (heroNum, heroLabel) = when (config.headline) {
-            ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
-            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
-            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+            ShareHeadline.TOTAL -> numbers.format(animTotal) to if (stats.total == 1) "contribution" else "contributions"
+            ShareHeadline.STREAK -> "${numbers.format(animStreak)}d" to "longest streak"
+            ShareHeadline.ACTIVE_DAYS -> numbers.format(animActive) to "active days"
         }
         val heroSize = if (isWide) 136f else if (isStory) 196f else 176f
         val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
@@ -353,7 +414,80 @@ internal object ShareImage {
             c.drawText(handle, w - pad - footP.measureText(handle), footY, footP)
         }
 
-        return bmp
+        // 7. Signature template motion overlay (only when animating, p < 0.99f)
+        if (p < 0.99f) {
+            drawMotionAccent(c, w.toFloat(), h.toFloat(), graphRect, p, config.template, theme)
+        }
+
+        c.restoreToCount(save)
+    }
+
+    private fun drawMotionAccent(
+        c: Canvas,
+        w: Float,
+        h: Float,
+        graphRect: RectF,
+        p: Float,
+        template: ShareTemplate,
+        theme: PosterTheme,
+    ) {
+        when (template) {
+            ShareTemplate.NOTHING_OS -> {
+                // 12fps quantized LED flicker + red status dot breathe
+                val step = (p * 44f).toInt()
+                val flickerAlpha = if (step % 7 == 0 && p < 0.55f) 42 else 0
+                if (flickerAlpha > 0) {
+                    c.drawRect(graphRect, Paint().apply { color = ColorUtils.setAlphaComponent(Color.BLACK, flickerAlpha) })
+                }
+                val pulse = (0.5f + 0.5f * kotlin.math.sin(p * Math.PI * 4.0)).toFloat()
+                c.drawCircle(w - 64f, 64f, 7f + pulse * 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ColorUtils.setAlphaComponent(0xFFD71921.toInt(), (140 + pulse * 115).toInt())
+                })
+            }
+            ShareTemplate.LINEAR_AMOLED -> {
+                // Crisp 2px laser scanline sweeping across the heatmap
+                val sweep = (p / 0.68f).coerceIn(0f, 1f)
+                if (sweep < 1f) {
+                    val x = graphRect.left + graphRect.width() * sweep
+                    val beam = RectF(x - 64f, graphRect.top, x + 2f, graphRect.bottom)
+                    c.drawRect(beam, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(beam.left, 0f, beam.right, 0f, 0x00000000, ColorUtils.setAlphaComponent(theme.accent, 110), Shader.TileMode.CLAMP)
+                    })
+                    c.drawLine(x, graphRect.top, x, graphRect.bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xCCFFFFFF.toInt()
+                        strokeWidth = 2f
+                    })
+                }
+            }
+            ShareTemplate.LIQUID_GLASS -> {
+                // Diagonal 30° specular light sweep across the frosted card
+                val sweep = (p / 0.68f).coerceIn(0f, 1f)
+                if (sweep < 1f) {
+                    val cx = graphRect.left - 180f + (graphRect.width() + 360f) * sweep
+                    val band = RectF(cx - 120f, graphRect.top, cx + 120f, graphRect.bottom)
+                    val clip = c.save()
+                    c.clipRect(graphRect)
+                    c.drawRect(band, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(band.left, band.top, band.right, band.bottom, intArrayOf(0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                    })
+                    c.restoreToCount(clip)
+                }
+            }
+            else -> {
+                // Soft brightness wave sweeping across the heatmap
+                val sweep = (p / 0.68f).coerceIn(0f, 1f)
+                if (sweep < 1f) {
+                    val cx = graphRect.left + graphRect.width() * sweep
+                    val band = RectF(cx - 140f, graphRect.top, cx + 140f, graphRect.bottom)
+                    val clip = c.save()
+                    c.clipRect(graphRect)
+                    c.drawRect(band, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(band.left, 0f, band.right, 0f, intArrayOf(0x00FFFFFF, ColorUtils.setAlphaComponent(theme.accent, 48), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                    })
+                    c.restoreToCount(clip)
+                }
+            }
+        }
     }
 
     private fun resolveTheme(context: Context, design: WidgetDesign, template: ShareTemplate): PosterTheme {
