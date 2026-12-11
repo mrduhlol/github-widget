@@ -35,8 +35,8 @@ class LiquidGlassBentoStyleTest {
 
         assertEquals(WidgetStyle.LIQUID_GLASS_BENTO, renderer.style)
         assertTrue(tokens.useModularTiles)
-        assertEquals(0.76f, checkNotNull(tokens.cardAlphaMultiplier), 0f)
-        assertEquals(26f, checkNotNull(tokens.cornerRadiusOverrideDp), 0f)
+        assertEquals(0.42f, checkNotNull(tokens.cardAlphaMultiplier), 0f)
+        assertEquals(28f, checkNotNull(tokens.cornerRadiusOverrideDp), 0f)
         assertTrue(Color.alpha(tokens.highlightColor) > 0)
         for (surface in listOf(tokens.cardColor, tokens.surfaceTileColor)) {
             val opaque = ColorUtils.setAlphaComponent(surface, 255)
@@ -54,7 +54,7 @@ class LiquidGlassBentoStyleTest {
 
         renderer.drawCardBackground(canvas, card, 26f, 1f, design, tokens)
         val cardCenter = bitmap.getPixel(70, 50)
-        assertEquals(97, Color.alpha(cardCenter))
+        assertEquals(54, Color.alpha(cardCenter))
         val cardEdge = bitmap.getPixel(70, 0)
         renderer.drawCardOverlay(canvas, card, 26f, 1f, design, tokens)
         assertTrue(Color.alpha(bitmap.getPixel(70, 0)) > Color.alpha(cardEdge))

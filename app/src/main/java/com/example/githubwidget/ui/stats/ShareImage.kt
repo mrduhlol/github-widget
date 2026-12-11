@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -29,24 +30,87 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.NumberFormat
+import java.time.DayOfWeek
+import java.time.Year
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
-/** Builds the "Share your year" picture and hands it to the Android share sheet. */
+enum class ShareTemplate(val label: String) {
+    EDITORIAL_DARK("Editorial"),
+    NOTHING_OS("Nothing OS"),
+    LINEAR_AMOLED("Linear AMOLED"),
+    LIQUID_GLASS("Liquid Glass"),
+    MD3E_BENTO("MD3E Bento"),
+    CLEAN_LIGHT("Clean Light"),
+}
+
+enum class ShareFormat(val label: String, val width: Int, val height: Int) {
+    SQUARE("1:1", 1080, 1080),
+    POST("4:5", 1080, 1350),
+    STORY("9:16", 1080, 1920),
+    WIDE("16:9", 1600, 900),
+}
+
+enum class ShareHeadline(val label: String) {
+    TOTAL("Total"),
+    STREAK("Streak"),
+    ACTIVE_DAYS("Active days"),
+}
+
+data class ShareConfig(
+    val template: ShareTemplate = ShareTemplate.EDITORIAL_DARK,
+    val format: ShareFormat = ShareFormat.POST,
+    val headline: ShareHeadline = ShareHeadline.TOTAL,
+    val showProfile: Boolean = true,
+    val showArchetype: Boolean = true,
+    val showPeakCallout: Boolean = true,
+    val showStatsStrip: Boolean = true,
+    val showBranding: Boolean = true,
+)
+
+/** Builds the "Share your year" poster and hands it to the Android share sheet. */
 internal object ShareImage {
 
-    private const val W = 1080
-    private const val H = 1350
+    private data class PosterTheme(
+        val bgTop: Int,
+        val bgBottom: Int,
+        val tileBg: Int,
+        val tileBorder: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val accent: Int,
+        val levels: IntArray,
+        val isDark: Boolean,
+        val cellRadiusFraction: Float,
+        val useDotMatrixNumbers: Boolean = false,
+        val dotCornerMotif: Boolean = false,
+        val useGlassRim: Boolean = false,
+        val useBentoTile: Boolean = false,
+    )
 
-    // Peggy-style light card: periwinkle canvas, white tiles, navy text.
-    private const val BG_TOP = 0xFFE8EDFF.toInt()
-    private const val BG_BOTTOM = 0xFFD5DEFF.toInt()
-    private const val TILE = 0xFFFFFFFF.toInt()
-    private const val TILE_BORDER = 0xFFD4DCF5.toInt()
-    private const val EMPTY = 0xFFF1F4FF.toInt()
-    private const val WHITE = 0xFF1A2340.toInt()
-    private const val GRAY = 0xFF5A6585.toInt()
-    private const val DIM = 0xFF8E97B5.toInt()
+    data class Archetype(val badge: String, val subtitle: String)
+
+    fun archetype(stats: Stats): Archetype {
+        val total = stats.total.coerceAtLeast(1)
+        val sat = stats.weekdayTotals.getOrElse(5) { 0 }
+        val sun = stats.weekdayTotals.getOrElse(6) { 0 }
+        val weekendShare = (sat + sun).toFloat() / total
+        val activeShare = stats.activeDays.toFloat() / stats.trackedDays.coerceAtLeast(1)
+        val bestCount = stats.bestDay?.count ?: 0
+        val peakMonth = stats.months.maxByOrNull { it.second }?.first?.month
+            ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: ""
+        val peakNote = if (peakMonth.isNotBlank()) " · Peak in $peakMonth" else ""
+        val badge = when {
+            stats.longestStreak >= 100 -> "THE STREAKER"
+            weekendShare >= 0.35f -> "WEEKEND WARRIOR"
+            weekendShare <= 0.10f && stats.activeDays >= 40 -> "THE 9-TO-5ER"
+            stats.averagePerActiveDay > 0 && bestCount >= stats.averagePerActiveDay * 8 -> "THE SPRINTER"
+            activeShare >= 0.70f -> "THE METRONOME"
+            else -> "THE BUILDER"
+        }
+        return Archetype(badge, "Shipped ${NumberFormat.getIntegerInstance().format(stats.activeDays)} days$peakNote")
+    }
 
     /** Renders, saves and opens the share sheet. Returns false if anything went wrong. */
     suspend fun share(
@@ -55,9 +119,10 @@ internal object ShareImage {
         avatar: Bitmap?,
         design: WidgetDesign,
         numberFont: NumberFont = NumberFont.SYSTEM,
+        config: ShareConfig = ShareConfig(),
     ): Boolean {
         val file = runCatching {
-            val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont) }
+            val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont, config) }
             withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "shared").apply { mkdirs() }
                 File(dir, "my-github-year.png").also { f ->
@@ -69,11 +134,14 @@ internal object ShareImage {
 
         return runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val total = NumberFormat.getIntegerInstance().format(data.contributions.totalLastYear)
+            val stats = Stats.from(data.contributions)
+            val total = NumberFormat.getIntegerInstance().format(stats.total)
+            val arch = archetype(stats)
+            val caption = "My year on GitHub: $total contributions · ${stats.activeDays} active days · ${arch.badge}"
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, "My year on GitHub: $total contributions.")
+                putExtra(Intent.EXTRA_TEXT, caption)
                 clipData = ClipData.newRawUri(null, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -89,178 +157,354 @@ internal object ShareImage {
         avatar: Bitmap?,
         design: WidgetDesign,
         numberFont: NumberFont = NumberFont.SYSTEM,
+        config: ShareConfig = ShareConfig(),
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val w = config.format.width
+        val h = config.format.height
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        // Light-friendly graph levels so the squares read well on white tiles.
-        val colors = Palettes.colors(context, design.copy(background = Background.LIGHT, opacity = 100), false)
-        val accent = colors.accent
+        val theme = resolveTheme(context, design, config.template)
         val stats = Stats.from(data.contributions)
         val numbers = NumberFormat.getIntegerInstance()
-        val pad = 72f
-        val bold = { weight: Int -> NumberFont.typeface(context, numberFont, weight) }
+        val font = if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
+        val bold = { weight: Int -> NumberFont.typeface(context, font, weight) }
 
-        // Background with a soft glow in the user's color.
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, H.toFloat(), BG_TOP, BG_BOTTOM, Shader.TileMode.CLAMP)
+        // 1. Background + restrained accent halo
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         })
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                W * 0.88f, 40f, 760f,
-                ColorUtils.setAlphaComponent(accent, 40), 0x00000000, Shader.TileMode.CLAMP,
-            )
-        })
-
-        // Header: avatar, name, @login.
-        val login = data.profile?.login ?: data.contributions.username
-        val name = data.profile?.displayName ?: login
-        val avSize = 128f
-        val avTop = 96f
-        drawAvatar(c, avatar, name, pad, avTop, avSize, accent)
-        val textX = pad + avSize + 32f
-        val maxText = W - textX - pad
-        val namePaint = text(54f, WHITE, bold = true)
-        c.drawText(ellipsize(name, namePaint, maxText), textX, avTop + 62f, namePaint)
-        val loginPaint = text(34f, GRAY)
-        c.drawText(ellipsize("@$login", loginPaint, maxText), textX, avTop + 110f, loginPaint)
-
-        // The big number.
-        val totalPaint = numberPaint(184f, WHITE, bold(800)).apply { letterSpacing = -0.03f }
-        c.drawText(numbers.format(stats.total), pad - 6f, 470f, totalPaint)
-        // Baseline sits below the comma's descender so the two lines don't touch.
-        val subPaint = text(40f, GRAY)
-        c.drawText(
-            if (stats.total == 1) "contribution in the last year" else "contributions in the last year",
-            pad, 584f, subPaint,
-        )
-
-        // The year graph on its own card.
-        val graphCard = RectF(pad, 640f, W - pad, 872f)
-        drawTile(c, graphCard, 36f)
-        val levels = colors.levels.copyOf().also { it[0] = EMPTY }
-        GraphPainter.draw(
-            c,
-            RectF(graphCard.left + 36f, graphCard.top + 28f, graphCard.right - 36f, graphCard.bottom - 28f),
-            data.contributions.days,
-            GraphPainter.Spec(
-                levels = levels,
-                radiusFraction = design.cellShape.radiusFraction,
-                weekStartsMonday = design.weekStartsMonday,
-                weeks = 53,
-                maxCellPx = 40f,
-                monthLabelPaint = text(24f, GRAY),
-                monthLabelHeightPx = 44f,
-            ),
-        )
-
-        // Four stat tiles.
-        val gap = 24f
-        val tileW = (W - 2 * pad - gap) / 2f
-        val tileH = 164f
-        val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-        val tiles = listOf(
-            Triple("Current streak", numbers.format(stats.currentStreak), if (stats.currentStreak == 1) " day" else " days"),
-            Triple("Longest streak", numbers.format(stats.longestStreak), if (stats.longestStreak == 1) " day" else " days"),
-            Triple(
-                "Best day",
-                numbers.format(stats.bestDay?.count ?: 0),
-                stats.bestDay?.let { "  on ${it.date.format(shortDate)}" } ?: "",
-            ),
-            Triple("Active days", numbers.format(stats.activeDays), " of ${numbers.format(stats.trackedDays)}"),
-        )
-        val labelPaint = text(30f, GRAY, medium = true)
-        val valuePaint = numberPaint(72f, WHITE, bold(700)).apply { letterSpacing = -0.02f }
-        val suffixPaint = text(32f, GRAY, medium = true)
-        tiles.forEachIndexed { i, (label, value, suffix) ->
-            val x = pad + (i % 2) * (tileW + gap)
-            val y = 916f + (i / 2) * (tileH + gap)
-            val r = RectF(x, y, x + tileW, y + tileH)
-            drawTile(c, r, 32f)
-            c.drawText(label, x + 36f, y + 60f, labelPaint)
-            c.drawText(value, x + 36f, y + 134f, valuePaint)
-            val vw = valuePaint.measureText(value)
-            val room = tileW - 72f - vw
-            if (suffix.isNotEmpty() && room > 40f) {
-                c.drawText(ellipsize(suffix, suffixPaint, room), x + 36f + vw, y + 134f, suffixPaint)
+        if (config.template != ShareTemplate.NOTHING_OS && config.template != ShareTemplate.LINEAR_AMOLED) {
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.78f, h * 0.42f, maxOf(w, h) * 0.62f,
+                    ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 42 else 30),
+                    0x00000000, Shader.TileMode.CLAMP,
+                )
+            })
+        }
+        if (theme.dotCornerMotif) {
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(theme.textPrimary, 64)
+            }
+            for (row in 0..2) {
+                for (col in 0..(2 - row)) {
+                    c.drawCircle(w - 64f - col * 18f, 64f + row * 18f, 4f, dotPaint)
+                }
             }
         }
 
-        // Footer: a tiny 2×2 graph mark and the app name.
-        val footer = text(28f, DIM, medium = true)
-        val label = "Made with GH Widgets"
-        val markSize = 28f
-        val total = markSize + 14f + footer.measureText(label)
-        val fx = (W - total) / 2f
-        val fy = 1312f
-        val sq = (markSize - 4f) / 2f
-        val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val markColors = intArrayOf(colors.levels[2], colors.levels[4], colors.levels[4], colors.levels[3])
-        for (i in 0..3) {
-            markPaint.color = markColors[i]
-            val mx = fx + (i % 2) * (sq + 4f)
-            val my = fy - markSize + 4f + (i / 2) * (sq + 4f)
-            c.drawRoundRect(RectF(mx, my, mx + sq, my + sq), 3f, 3f, markPaint)
+        val isWide = config.format == ShareFormat.WIDE
+        val isStory = config.format == ShareFormat.STORY
+        val pad = if (isWide) 68f else 72f
+        val topOffset = if (isStory) 160f else if (isWide) 52f else 76f
+        val bottomPad = if (isStory) 150f else if (isWide) 48f else 64f
+
+        val login = data.profile?.login ?: data.contributions.username
+        val name = data.profile?.displayName ?: login
+
+        // 2. Top identity bar
+        var cursorY = topOffset
+        val eyebrow = "${Year.now().value} IN COMMITS"
+        val eyebrowPaint = text(if (isWide) 22f else 24f, theme.textSecondary, mono = true).apply {
+            letterSpacing = 0.14f
         }
-        c.drawText(label, fx + markSize + 14f, fy, footer)
+        if (config.showProfile) {
+            val avSize = if (isWide) 76f else 88f
+            drawAvatar(c, avatar, name, pad, cursorY, avSize, theme.accent, theme.textPrimary)
+            val tx = pad + avSize + 24f
+            val eyebrowW = eyebrowPaint.measureText(eyebrow)
+            val maxNameW = (w - pad - eyebrowW - 24f - tx).coerceAtLeast(120f)
+            val nameP = text(if (isWide) 34f else 38f, theme.textPrimary, bold = true)
+            val loginP = text(if (isWide) 24f else 26f, theme.textSecondary)
+            c.drawText(ellipsize(name, nameP, maxNameW), tx, cursorY + avSize * 0.44f, nameP)
+            c.drawText(ellipsize("@$login", loginP, maxNameW), tx, cursorY + avSize * 0.84f, loginP)
+            c.drawText(eyebrow, w - pad - eyebrowW, cursorY + avSize * 0.56f, eyebrowPaint)
+            cursorY += avSize + (if (isWide) 36f else 56f)
+        } else {
+            c.drawText(eyebrow, pad, cursorY + 26f, eyebrowPaint)
+            cursorY += if (isWide) 52f else 72f
+        }
+
+        // 3. Hero number + Archetype badge
+        val (heroNum, heroLabel) = when (config.headline) {
+            ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
+            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
+            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+        }
+        val heroSize = if (isWide) 136f else if (isStory) 196f else 176f
+        val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
+        cursorY += heroSize * 0.84f
+        c.drawText(heroNum, pad - 4f, cursorY, heroPaint)
+
+        val subPaint = text(if (isWide) 34f else 42f, theme.textSecondary)
+        if (isWide) {
+            val heroW = heroPaint.measureText(heroNum)
+            c.drawText(heroLabel, pad + heroW + 24f, cursorY - 12f, subPaint)
+        } else {
+            cursorY += 56f
+            c.drawText(heroLabel, pad, cursorY, subPaint)
+        }
+
+        if (config.showArchetype) {
+            val arch = archetype(stats)
+            cursorY += if (isWide) 28f else 38f
+            val badgePaint = text(if (isWide) 22f else 24f, theme.accent, bold = true, mono = true).apply {
+                letterSpacing = 0.08f
+            }
+            val bw = badgePaint.measureText(arch.badge) + 44f
+            val bh = if (isWide) 46f else 52f
+            val pill = RectF(pad, cursorY, pad + bw, cursorY + bh)
+            c.drawRoundRect(pill, bh / 2f, bh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 28 else 24)
+            })
+            c.drawRoundRect(pill, bh / 2f, bh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = ColorUtils.setAlphaComponent(theme.accent, 140)
+            })
+            c.drawText(arch.badge, pill.left + 22f, pill.centerY() + badgePaint.textSize * 0.35f, badgePaint)
+            val noteP = text(if (isWide) 24f else 28f, theme.textSecondary)
+            c.drawText(
+                ellipsize(arch.subtitle, noteP, (w - pad - pill.right - 20f).coerceAtLeast(80f)),
+                pill.right + 20f,
+                pill.centerY() + noteP.textSize * 0.35f,
+                noteP,
+            )
+            cursorY += bh + (if (isWide) 28f else 44f)
+        } else {
+            cursorY += if (isWide) 28f else 44f
+        }
+
+        // 4. Full-bleed Heatmap (optional glass/bento tile)
+        val graphH = if (isWide) 220f else if (isStory) 340f else 260f
+        val graphRect = RectF(pad, cursorY, w - pad, cursorY + graphH)
+        if (theme.useBentoTile || theme.useGlassRim) {
+            drawStyledTile(c, graphRect, 32f, theme)
+        }
+        val graphInner = if (theme.useBentoTile || theme.useGlassRim) {
+            RectF(graphRect.left + 28f, graphRect.top + 24f, graphRect.right - 28f, graphRect.bottom - 24f)
+        } else {
+            graphRect
+        }
+        GraphPainter.draw(
+            c,
+            graphInner,
+            data.contributions.days,
+            GraphPainter.Spec(
+                levels = theme.levels,
+                radiusFraction = theme.cellRadiusFraction,
+                weekStartsMonday = design.weekStartsMonday,
+                weeks = 53,
+                maxCellPx = 42f,
+                monthLabelPaint = text(22f, theme.textSecondary),
+                monthLabelHeightPx = 38f,
+            ),
+        )
+        cursorY = graphRect.bottom + 24f
+
+        // Peak-day callout
+        if (config.showPeakCallout && stats.bestDay != null) {
+            val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+            val peakText = "Peak day · ${stats.bestDay.date.format(shortDate)} · ${numbers.format(stats.bestDay.count)} contributions"
+            val dotR = 7f
+            c.drawCircle(pad + dotR, cursorY + 14f, dotR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accent })
+            c.drawText(peakText, pad + dotR * 2 + 14f, cursorY + 22f, text(24f, theme.textSecondary, mono = true))
+            cursorY += 54f
+        } else {
+            cursorY += 16f
+        }
+
+        // 5. Three-column hairline stat strip
+        if (config.showStatsStrip) {
+            val peakMonth = stats.months.maxByOrNull { it.second }?.first?.month
+                ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
+            val busiestDay = stats.busiestWeekday?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
+            val stripItems = listOf(
+                "${numbers.format(stats.longestStreak)}d" to "Longest streak",
+                peakMonth to "Peak month",
+                busiestDay to "Most active",
+            )
+            val stripTop = cursorY + (if (isStory) 40f else 12f)
+            val stripH = if (isWide) 112f else 136f
+            val colW = (w - 2 * pad) / 3f
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.tileBorder
+                strokeWidth = 2f
+            }
+            val valP = numberPaint(if (isWide) 52f else 62f, theme.textPrimary, bold(700))
+            val capP = text(if (isWide) 22f else 26f, theme.textSecondary)
+            stripItems.forEachIndexed { idx, (value, caption) ->
+                val x = pad + idx * colW + (if (idx > 0) 24f else 0f)
+                if (idx > 0) {
+                    val dx = pad + idx * colW
+                    c.drawLine(dx, stripTop + 12f, dx, stripTop + stripH - 12f, divPaint)
+                }
+                c.drawText(value, x, stripTop + valP.textSize * 0.95f, valP)
+                c.drawText(caption, x, stripTop + valP.textSize + 36f, capP)
+            }
+        }
+
+        // 6. Minimal branding footer
+        if (config.showBranding) {
+            val footY = h - bottomPad
+            val footP = text(24f, theme.textSecondary, mono = true)
+            c.drawText("GH Widgets", pad, footY, footP)
+            val handle = "github.com/$login"
+            c.drawText(handle, w - pad - footP.measureText(handle), footY, footP)
+        }
+
         return bmp
     }
 
-    private fun drawTile(c: Canvas, r: RectF, radius: Float) {
-        c.drawRoundRect(r, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TILE })
-        c.drawRoundRect(r, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = TILE_BORDER
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        })
+    private fun resolveTheme(context: Context, design: WidgetDesign, template: ShareTemplate): PosterTheme {
+        val isLight = template == ShareTemplate.CLEAN_LIGHT
+        val palette = Palettes.colors(
+            context,
+            design.copy(background = if (isLight) Background.LIGHT else Background.DARK, opacity = 100),
+            dark = !isLight,
+        )
+        return when (template) {
+            ShareTemplate.EDITORIAL_DARK -> PosterTheme(
+                bgTop = 0xFF0B0D14.toInt(),
+                bgBottom = 0xFF121622.toInt(),
+                tileBg = 0xFF161B28.toInt(),
+                tileBorder = 0xFF272E42.toInt(),
+                textPrimary = 0xFFF6F7FB.toInt(),
+                textSecondary = 0xFF9AA3B8.toInt(),
+                accent = palette.accent,
+                levels = palette.levels,
+                isDark = true,
+                cellRadiusFraction = design.cellShape.radiusFraction,
+            )
+            ShareTemplate.NOTHING_OS -> PosterTheme(
+                bgTop = 0xFF0E0E0E.toInt(),
+                bgBottom = 0xFF141414.toInt(),
+                tileBg = 0xFF1A1A1A.toInt(),
+                tileBorder = 0xFF2E2E2E.toInt(),
+                textPrimary = 0xFFF5F5F5.toInt(),
+                textSecondary = 0xFFA0A0A0.toInt(),
+                accent = 0xFFD71921.toInt(),
+                levels = intArrayOf(0xFF242424.toInt(), 0xFF5A5A5A.toInt(), 0xFF8C8C8C.toInt(), 0xFFC0C0C0.toInt(), 0xFFF5F5F5.toInt()),
+                isDark = true,
+                cellRadiusFraction = 0.5f,
+                useDotMatrixNumbers = true,
+                dotCornerMotif = true,
+            )
+            ShareTemplate.LINEAR_AMOLED -> PosterTheme(
+                bgTop = Color.BLACK,
+                bgBottom = Color.BLACK,
+                tileBg = 0xFF0C0E0D.toInt(),
+                tileBorder = 0x33FFFFFF,
+                textPrimary = 0xFFF4F5F4.toInt(),
+                textSecondary = 0xFFA4ADA7.toInt(),
+                accent = 0xFF2ECC71.toInt(),
+                levels = intArrayOf(0xFF151C18.toInt(), 0xFF123923.toInt(), 0xFF17613A.toInt(), 0xFF209351.toInt(), 0xFF2ECC71.toInt()),
+                isDark = true,
+                cellRadiusFraction = 0.22f,
+            )
+            ShareTemplate.LIQUID_GLASS -> PosterTheme(
+                bgTop = 0xFF0E1624.toInt(),
+                bgBottom = 0xFF182438.toInt(),
+                tileBg = 0x52FFFFFF,
+                tileBorder = 0x66FFFFFF,
+                textPrimary = 0xFFFFFFFF.toInt(),
+                textSecondary = 0xFFD0DCF0.toInt(),
+                accent = palette.accent,
+                levels = palette.levels,
+                isDark = true,
+                cellRadiusFraction = 0.32f,
+                useGlassRim = true,
+            )
+            ShareTemplate.MD3E_BENTO -> PosterTheme(
+                bgTop = ColorUtils.blendARGB(0xFF14161A.toInt(), palette.accent, 0.08f),
+                bgBottom = ColorUtils.blendARGB(0xFF1A1D24.toInt(), palette.accent, 0.12f),
+                tileBg = ColorUtils.blendARGB(0xFF22262E.toInt(), palette.accent, 0.10f),
+                tileBorder = 0x26FFFFFF,
+                textPrimary = 0xFFF3EFF7.toInt(),
+                textSecondary = 0xFFC5C0CA.toInt(),
+                accent = palette.accent,
+                levels = palette.levels,
+                isDark = true,
+                cellRadiusFraction = 0.34f,
+                useBentoTile = true,
+            )
+            ShareTemplate.CLEAN_LIGHT -> PosterTheme(
+                bgTop = 0xFFF7F8FA.toInt(),
+                bgBottom = 0xFFECEFF4.toInt(),
+                tileBg = 0xFFFFFFFF.toInt(),
+                tileBorder = 0xFFD9DFE8.toInt(),
+                textPrimary = 0xFF141A24.toInt(),
+                textSecondary = 0xFF566275.toInt(),
+                accent = palette.accent,
+                levels = palette.levels,
+                isDark = false,
+                cellRadiusFraction = design.cellShape.radiusFraction,
+                useBentoTile = true,
+            )
+        }
     }
 
-    private fun drawAvatar(c: Canvas, avatar: Bitmap?, name: String, x: Float, y: Float, size: Float, accent: Int) {
+    private fun drawStyledTile(c: Canvas, r: RectF, radius: Float, theme: PosterTheme) {
+        c.drawRoundRect(r, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.tileBg })
+        if (theme.useGlassRim) {
+            c.drawRoundRect(r, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f
+                shader = LinearGradient(r.left, r.top, r.right, r.bottom, 0xCCFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP)
+            })
+        } else {
+            c.drawRoundRect(r, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = theme.tileBorder
+            })
+        }
+    }
+
+    private fun text(size: Float, color: Int, bold: Boolean = false, mono: Boolean = false) =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            this.color = color
+            typeface = when {
+                mono -> Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                bold -> Typeface.create("sans-serif", Typeface.BOLD)
+                else -> Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+        }
+
+    private fun numberPaint(size: Float, color: Int, face: Typeface) =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            this.color = color
+            typeface = face
+        }
+
+    private fun ellipsize(s: String, paint: TextPaint, maxWidth: Float) =
+        TextUtils.ellipsize(s, paint, maxWidth, TextUtils.TruncateAt.END).toString()
+
+    private fun drawAvatar(c: Canvas, avatar: Bitmap?, name: String, x: Float, y: Float, size: Float, accent: Int, fg: Int) {
         val cx = x + size / 2f
         val cy = y + size / 2f
-        val radius = size / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (avatar != null && !avatar.isRecycled) {
+        if (avatar != null) {
             val shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val scale = size / minOf(avatar.width, avatar.height)
-            shader.setLocalMatrix(Matrix().apply {
-                setScale(scale, scale)
-                postTranslate(
-                    x - (avatar.width * scale - size) / 2f,
-                    y - (avatar.height * scale - size) / 2f,
-                )
-            })
-            paint.shader = shader
-            c.drawCircle(cx, cy, radius, paint)
+            val m = Matrix()
+            val scale = maxOf(size / avatar.width, size / avatar.height)
+            m.setScale(scale, scale)
+            m.postTranslate(x + (size - avatar.width * scale) / 2f, y + (size - avatar.height * scale) / 2f)
+            shader.setLocalMatrix(m)
+            c.drawCircle(cx, cy, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
         } else {
-            paint.color = ColorUtils.setAlphaComponent(accent, 60)
-            c.drawCircle(cx, cy, radius, paint)
-            val letter = text(56f, accent, bold = true).apply { textAlign = Paint.Align.CENTER }
-            val initial = name.take(1).uppercase()
-            c.drawText(initial, cx, cy - (letter.descent() + letter.ascent()) / 2f, letter)
+            c.drawCircle(cx, cy, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(accent, 42)
+            })
+            val letter = (name.firstOrNull()?.uppercaseChar() ?: 'G').toString()
+            val p = text(size * 0.44f, fg, bold = true).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(letter, cx, cy - (p.ascent() + p.descent()) / 2f, p)
         }
-        c.drawCircle(cx, cy, radius - 1.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        c.drawCircle(cx, cy, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 3f
-            color = 0x66FFFFFF
+            color = ColorUtils.setAlphaComponent(accent, 180)
         })
     }
-
-    private fun numberPaint(size: Float, color: Int, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = size
-        this.color = color
-        typeface = face
-    }
-
-    private fun text(size: Float, color: Int, bold: Boolean = false, medium: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = size
-        this.color = color
-        typeface = when {
-            bold -> Typeface.create("sans-serif", Typeface.BOLD)
-            medium -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            else -> Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-    }
-
-    private fun ellipsize(s: String, paint: TextPaint, width: Float): String =
-        TextUtils.ellipsize(s, paint, width, TextUtils.TruncateAt.END).toString()
 }

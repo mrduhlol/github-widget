@@ -19,25 +19,29 @@ object LiquidGlassBentoStyle : WidgetStyleRenderer {
     override fun resolveTokens(design: WidgetDesign, baseColors: ColorSet, isDark: Boolean): WidgetStyleTokens {
         val opacity = design.opacity.coerceIn(0, 100) / 100f
         return WidgetStyleTokens(
-            cardColor = if (isDark) 0xFF151B27.toInt() else 0xFFF4F7FC.toInt(),
+            cardColor = if (isDark) 0xFF141C28.toInt() else 0xFFF4F8FF.toInt(),
             surfaceTileColor = ColorUtils.setAlphaComponent(
-                if (isDark) 0xFF283344.toInt() else 0xFFFFFFFF.toInt(),
-                (opacity * 153).roundToInt(),
+                if (isDark) 0xFF222D3D.toInt() else 0xFFFFFFFF.toInt(),
+                (opacity * (if (isDark) 72 else 124)).roundToInt(),
             ),
             borderColor = ColorUtils.setAlphaComponent(
-                if (isDark) 0xFFFFFFFF.toInt() else 0xFF26364E.toInt(),
-                (opacity * 26).roundToInt(),
+                if (isDark) 0xFFFFFFFF.toInt() else 0xFF1D2D44.toInt(),
+                (opacity * (if (isDark) 72 else 44)).roundToInt(),
             ),
-            innerBorderColor = 0,
+            innerBorderColor = ColorUtils.setAlphaComponent(
+                0xFFFFFFFF.toInt(),
+                (opacity * (if (isDark) 58 else 160)).roundToInt(),
+            ),
+            borderWidthDp = 1.25f,
             highlightColor = ColorUtils.setAlphaComponent(
                 0xFFFFFFFF.toInt(),
-                (opacity * (if (isDark) 68 else 180)).roundToInt(),
+                (opacity * (if (isDark) 175 else 235)).roundToInt(),
             ),
-            textPrimary = if (isDark) 0xFFF5F7FC.toInt() else 0xFF182235.toInt(),
-            textSecondary = if (isDark) 0xFFC1CCDE.toInt() else 0xFF4D5B70.toInt(),
+            textPrimary = if (isDark) 0xFFFFFFFF.toInt() else 0xFF0E1726.toInt(),
+            textSecondary = if (isDark) 0xFFD4DFEE.toInt() else 0xFF3E4E66.toInt(),
             accent = baseColors.accent,
-            cornerRadiusOverrideDp = 26f,
-            cardAlphaMultiplier = 0.76f,
+            cornerRadiusOverrideDp = 28f,
+            cardAlphaMultiplier = 0.42f,
             useModularTiles = true,
         )
     }
@@ -86,28 +90,40 @@ object LiquidGlassBentoStyle : WidgetStyleRenderer {
         drawGlassHighlights(canvas, rect, radius, scale, tokens.highlightColor)
     }
 
-    private fun drawGlassHighlights(canvas: Canvas, bounds: RectF, radius: Float, rimWidth: Float, highlight: Int) {
+    private fun drawGlassHighlights(canvas: Canvas, bounds: RectF, radius: Float, scale: Float, highlight: Int) {
         val highlightAlpha = highlight ushr 24
         if (bounds.isEmpty || highlightAlpha == 0) return
 
         val clear = ColorUtils.setAlphaComponent(highlight, 0)
-        val sheen = ColorUtils.setAlphaComponent(highlight, highlightAlpha / 4)
+        // 1. Subtle top-left-to-center optical lens sheen (iOS Liquid Glass dome reflection)
+        val topSheen = ColorUtils.setAlphaComponent(highlight, (highlightAlpha * 0.24f).roundToInt())
+        val midSheen = ColorUtils.setAlphaComponent(highlight, (highlightAlpha * 0.05f).roundToInt())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                bounds.left, bounds.top, bounds.right, bounds.bottom, sheen, clear, Shader.TileMode.CLAMP,
+                bounds.left, bounds.top, bounds.right, bounds.bottom,
+                intArrayOf(topSheen, midSheen, clear, ColorUtils.setAlphaComponent(highlight, (highlightAlpha * 0.09f).roundToInt())),
+                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRoundRect(bounds, radius, radius, paint)
 
-        if (rimWidth <= 0f) return
-        val rim = RectF(bounds).apply { inset(rimWidth / 2, rimWidth / 2) }
+        // 2. Crisp Fresnel specular rim wrapping top-left & bottom-right glass edge
+        val rimWidth = (1.25f * scale).coerceAtLeast(1f)
+        if (scale <= 0f) return
+        val rim = RectF(bounds).apply { inset(rimWidth / 2f, rimWidth / 2f) }
         if (rim.isEmpty) return
-        val rimRadius = (radius - rimWidth / 2).coerceAtLeast(0f)
+        val rimRadius = (radius - rimWidth / 2f).coerceAtLeast(0f)
+        val brightRim = ColorUtils.setAlphaComponent(highlight, highlightAlpha)
+        val softRim = ColorUtils.setAlphaComponent(highlight, (highlightAlpha * 0.14f).roundToInt())
+        val bounceRim = ColorUtils.setAlphaComponent(highlight, (highlightAlpha * 0.45f).roundToInt())
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = rimWidth
         paint.shader = LinearGradient(
-            rim.left, rim.top, rim.left, rim.top + maxOf(rimRadius, rimWidth * 2),
-            highlight, clear, Shader.TileMode.CLAMP,
+            rim.left, rim.top, rim.right, rim.bottom,
+            intArrayOf(brightRim, softRim, softRim, bounceRim),
+            floatArrayOf(0f, 0.35f, 0.70f, 1f),
+            Shader.TileMode.CLAMP,
         )
         canvas.drawRoundRect(rim, rimRadius, rimRadius, paint)
     }

@@ -615,9 +615,7 @@ private fun MonthsCard(stats: Stats) {
 
 @Composable
 private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: WidgetDesign, numberFont: NumberFont) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    var showStudio by remember { mutableStateOf(false) }
     SectionCard(title = "Share") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -631,7 +629,7 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
             Column(Modifier.weight(1f)) {
                 Text("Share your year", style = MaterialTheme.typography.titleMedium, color = AppTheme.colors.textPrimary)
                 Text(
-                    "Make a picture of your graph and stats to send to friends or post online.",
+                    "Customize templates, format, and stats in Share Studio before posting.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -639,19 +637,18 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
         }
         Spacer(Modifier.height(16.dp))
         PrimaryButton(
-            text = "Share image",
+            text = "Open Share Studio",
             icon = Icons.Rounded.Share,
-            loading = busy,
-            onClick = {
-                busy = true
-                scope.launch {
-                    val ok = ShareImage.share(context, data, avatar, design, numberFont)
-                    busy = false
-                    if (!ok) {
-                        Toast.makeText(context, "Couldn't create the image. Please try again.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
+            onClick = { showStudio = true },
+        )
+    }
+    if (showStudio) {
+        ShareStudioSheet(
+            data = data,
+            avatar = avatar,
+            design = design,
+            numberFont = numberFont,
+            onDismiss = { showStudio = false },
         )
     }
 }
