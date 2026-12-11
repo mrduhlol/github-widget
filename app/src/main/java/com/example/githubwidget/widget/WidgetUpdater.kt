@@ -23,6 +23,7 @@ import com.example.githubwidget.data.ReviewInbox
 import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.design.Background
+import com.example.githubwidget.design.WidgetStyle
 import kotlinx.coroutines.delay
 
 /** Renders the current design + data into every placed widget. */
@@ -36,6 +37,7 @@ object WidgetUpdater {
     private val activeReplays = mutableMapOf<Int, Any>()
     private data class RenderKey(
         val layout: WidgetLayout,
+        val style: WidgetStyle,
         val width: Float,
         val height: Float,
         val dark: Boolean,
@@ -294,7 +296,7 @@ object WidgetUpdater {
             Repository.hasUser -> WidgetRenderer.Placeholder.LOADING
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
-        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, size.width, size.height, dark, pixelBudget, inbox)) {
+        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox)) {
             WidgetRenderer.render(
                 context, design, data, Repository.avatar.value, size.width, size.height, dark, placeholder,
                 Repository.numberFont.value, maxPixels = pixelBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,

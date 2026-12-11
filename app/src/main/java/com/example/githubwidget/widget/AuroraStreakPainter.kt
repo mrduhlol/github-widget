@@ -11,6 +11,8 @@ import android.text.TextPaint
 import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
+import com.example.githubwidget.design.WidgetStyleRenderer
+import com.example.githubwidget.design.WidgetStyleTokens
 import java.text.NumberFormat
 
 /** Uses the same calendar snapshot at every widget size. */
@@ -22,20 +24,26 @@ internal object AuroraStreakPainter {
         design: WidgetDesign,
         font: NumberFont,
         snapshot: StreakWidgetPainter.Snapshot,
+        styleRenderer: WidgetStyleRenderer? = null,
+        styleTokens: WidgetStyleTokens? = null,
     ) {
         val save = canvas.save()
         canvas.scale(scale, scale)
         val width = canvas.width / scale
         val height = canvas.height / scale
         val active = snapshot.state == StreakWidgetPainter.State.ACTIVE
-        val primary = 0xFFF2F4F6.toInt()
-        val muted = 0xFFABB4BE.toInt()
-        val surface = 0xFF15181C.toInt()
-        val accent = if (active) design.auroraColor.accent else muted
-        val radius = minOf(design.corners.dp, width / 2, height / 2)
+        val primary = styleTokens?.textPrimary ?: 0xFFF2F4F6.toInt()
+        val muted = styleTokens?.textSecondary ?: 0xFFABB4BE.toInt()
+        val surface = styleTokens?.cardColor ?: 0xFF15181C.toInt()
+        val rawAccent = if (active) (styleTokens?.accent ?: design.auroraColor.accent) else muted
+        val accent = if (styleTokens != null && ColorUtils.calculateContrast(rawAccent, surface) < 4.5) primary else rawAccent
+        val radius = minOf(styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp, width / 2, height / 2)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val bounds = RectF(0f, 0f, width, height)
-        if (design.opacity > 0) {
+        if (styleRenderer != null && styleTokens != null) {
+            styleRenderer.drawCardBackground(canvas, bounds, radius, 1f, design, styleTokens)
+            styleRenderer.drawCardOverlay(canvas, bounds, radius, 1f, design, styleTokens)
+        } else if (design.opacity > 0) {
             val material = canvas.saveLayerAlpha(bounds, design.opacity * 255 / 100)
             paint.shader = LinearGradient(0f, 0f, width, height, surface,
                 ColorUtils.blendARGB(surface, accent, if (active) .13f else .04f), Shader.TileMode.CLAMP)

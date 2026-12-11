@@ -323,7 +323,7 @@ private fun StatsBentoStrip(stats: Stats, numbersFamily: FontFamily) {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    formatInt(stats.today),
+                    java.text.NumberFormat.getIntegerInstance().format(stats.today),
                     style = MaterialTheme.typography.headlineMedium.copy(fontFamily = numbersFamily),
                     color = AppTheme.colors.textPrimary,
                 )

@@ -120,6 +120,7 @@ import com.example.githubwidget.design.ProfileTypeface
 import com.example.githubwidget.design.Range
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
+import com.example.githubwidget.design.WidgetStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -301,6 +302,17 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                 )
             }
         }
+        item {
+            StylePickerSection(
+                layout = layout,
+                design = design,
+                data = data,
+                avatar = if (realData != null) avatar else null,
+                inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                    else inbox.takeIf { layout.isReviewWidget },
+                onSelect = { style -> update { it.withStyle(layout, style) } },
+            )
+        }
         if (design.layout == WidgetLayout.PROFILE) {
             item { SegmentedChoice(listOf("Content", "Appearance"), profilePanel, { it }, { profilePanel = it }) }
             if (profilePanel == "Content") item { ProfileCardOptions(design, ::update) }
@@ -478,6 +490,113 @@ private fun Modifier.cuttingMat() = drawBehind {
     val diagonal = minOf(right - margin, bottom - margin)
     drawLine(ink.copy(alpha = 0.38f), Offset(margin, bottom), Offset(margin + diagonal, bottom - diagonal), stroke)
     drawLine(ink.copy(alpha = 0.38f), Offset(right, margin), Offset(right - diagonal, margin + diagonal), stroke)
+}
+
+@Composable
+private fun StylePickerSection(
+    layout: WidgetLayout,
+    design: WidgetDesign,
+    data: com.example.githubwidget.data.UserData,
+    avatar: android.graphics.Bitmap?,
+    inbox: ReviewInboxState?,
+    onSelect: (WidgetStyle) -> Unit,
+) {
+    val activeStyle = design.styleFor(layout)
+    SectionCard(
+        title = "Style",
+        subtitle = "Saved per widget (${layout.label}). Default keeps the original look.",
+    ) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+            items(WidgetStyle.entries, key = { it.id }) { style ->
+                val selected = activeStyle == style
+                val previewDesign = remember(design, layout, style) {
+                    design.withStyle(layout, style)
+                }
+                val shape = RoundedCornerShape(16.dp)
+                val borderColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else AppTheme.colors.hairline,
+                    label = "styleBorderColor",
+                )
+                val containerColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                    label = "styleContainerColor",
+                )
+                Column(
+                    modifier = Modifier
+                        .width(176.dp)
+                        .clip(shape)
+                        .background(containerColor)
+                        .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(style) },
+                        )
+                        .semantics {
+                            contentDescription = "${style.label} style. ${style.subtitle}"
+                        }
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(84.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppTheme.colors.canvas),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WidgetPreview(
+                            design = previewDesign,
+                            data = data,
+                            avatar = avatar,
+                            widthDp = 240f,
+                            heightDp = 116f,
+                            inbox = inbox,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = style.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = AppTheme.colors.textPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = style.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppTheme.colors.textSecondary,
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** Both profile providers belong to the same editor, regardless of preview orientation. */

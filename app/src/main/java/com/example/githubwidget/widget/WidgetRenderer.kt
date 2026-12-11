@@ -24,6 +24,9 @@ import com.example.githubwidget.design.ColorSet
 import com.example.githubwidget.design.Palettes
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
+import com.example.githubwidget.design.WidgetStyleRegistry
+import com.example.githubwidget.design.WidgetStyleRenderer
+import com.example.githubwidget.design.WidgetStyleTokens
 import java.text.NumberFormat
 import java.time.LocalDate
 import kotlin.math.sqrt
@@ -69,15 +72,6 @@ object WidgetRenderer {
         val w = (widthDp * scale).toInt().coerceAtLeast(1)
         val h = (heightDp * scale).toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        if (design.layout.hasReviewColors) {
-            ReviewCardPainter.draw(Canvas(bmp), scale, widthDp, heightDp, design, inbox)
-            return bmp
-        }
-        if (design.layout == WidgetLayout.STREAK) {
-            AuroraStreakPainter.draw(Canvas(bmp), scale, context, design, font,
-                StreakWidgetPainter.snapshot(data, placeholder))
-            return bmp
-        }
         val isDark = when (design.background) {
             Background.AUTO -> dark
             Background.LIGHT -> false
@@ -88,12 +82,29 @@ object WidgetRenderer {
             isDark -> 0xFF15181C.toInt()
             else -> 0xFFF8F9FA.toInt()
         }
-        val colors = Palettes.colors(context, design, isDark, cardOverride = surface).copy(
+        val baseColors = Palettes.colors(context, design, isDark, cardOverride = surface).copy(
             border = if (isDark) 0xFF2C3137.toInt() else 0xFFE0E4E8.toInt(),
             textPrimary = if (isDark) 0xFFF2F4F6.toInt() else 0xFF19212A.toInt(),
             textSecondary = if (isDark) 0xFFABB4BE.toInt() else 0xFF53616E.toInt(),
         )
-        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, context, font, replayElapsedMs)
+        val styleRenderer = WidgetStyleRegistry.rendererFor(design.activeStyle)
+        val styleTokens = styleRenderer?.resolveTokens(design, baseColors, isDark)
+        val colors = styleTokens?.toColorSet(baseColors) ?: baseColors
+        val effectiveFont = if (styleTokens?.preferDotMatrixNumbers == true && font == NumberFont.SYSTEM) {
+            NumberFont.DOT_MATRIX
+        } else {
+            font
+        }
+        if (design.layout.hasReviewColors) {
+            ReviewCardPainter.draw(Canvas(bmp), scale, widthDp, heightDp, design, inbox, isDark, styleRenderer, styleTokens)
+            return bmp
+        }
+        if (design.layout == WidgetLayout.STREAK) {
+            AuroraStreakPainter.draw(Canvas(bmp), scale, context, design, effectiveFont,
+                StreakWidgetPainter.snapshot(data, placeholder), styleRenderer, styleTokens)
+            return bmp
+        }
+        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, context, effectiveFont, replayElapsedMs, styleRenderer, styleTokens)
             .draw(data, avatar, placeholder, inbox, weeklyGoalPreviewDate)
         return bmp
     }
@@ -108,6 +119,8 @@ object WidgetRenderer {
         val context: Context,
         val font: NumberFont,
         val replayElapsedMs: Long?,
+        val styleRenderer: WidgetStyleRenderer?,
+        val styleTokens: WidgetStyleTokens?,
     ) {
         val numbers: NumberFormat = NumberFormat.getIntegerInstance()
         val seeThrough = design.opacity < 45
@@ -131,7 +144,8 @@ object WidgetRenderer {
         fun draw(data: UserData?, avatar: Bitmap?, placeholder: Placeholder, inbox: ReviewInboxState?,
                  weeklyGoalPreviewDate: LocalDate?) {
             drawCard()
-            val padDp = contentPaddingDp(wDp, hDp)
+            val padDp = (contentPaddingDp(wDp, hDp) * (styleTokens?.paddingScale ?: 1f))
+                .coerceAtMost(minOf(wDp, hDp) / 4f)
             val pad = dp(padDp)
             val area = RectF(pad, pad, canvas.width - pad, canvas.height - pad)
             when {
@@ -266,11 +280,19 @@ object WidgetRenderer {
 
         // ------------------------------------------------------------ card
 
-        private fun cardRadius(rect: RectF) = minOf(dp(design.corners.dp), rect.width() / 2, rect.height() / 2)
+        private fun cardRadius(rect: RectF): Float {
+            val radiusDp = styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp
+            return minOf(dp(radiusDp), rect.width() / 2, rect.height() / 2)
+        }
 
         fun drawCard() {
             val rect = RectF(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat())
             val r = cardRadius(rect)
+            if (styleRenderer != null && styleTokens != null) {
+                styleRenderer.drawCardBackground(canvas, rect, r, s, design, styleTokens)
+                styleRenderer.drawCardOverlay(canvas, rect, r, s, design, styleTokens)
+                return
+            }
             val textured = design.layout == WidgetLayout.PROFILE || design.layout == WidgetLayout.PR_INBOX
             if (design.opacity > 0 && textured && design.background != Background.BLACK) {
                 val clip = canvas.save()
@@ -299,11 +321,21 @@ object WidgetRenderer {
 
         fun graph(area: RectF, data: UserData, months: Boolean, maxCellDp: Float = 13f): RectF {
             val labelPaint = if (months) medium(9.5f, colors.textSecondary) else null
+            val targetArea = if (styleRenderer != null && styleTokens?.useModularTiles == true && design.opacity > 0 && area.width() > dp(60f) && area.height() > dp(36f)) {
+                val tileRadius = minOf(dp(12f), area.height() / 3f)
+                val layer = if (design.opacity < 100) canvas.saveLayerAlpha(area, design.opacity * 255 / 100) else null
+                styleRenderer.drawTileSurface(canvas, area, tileRadius, s, styleTokens)
+                if (layer != null) canvas.restoreToCount(layer)
+                val inset = dp(6f)
+                RectF(area.left + inset, area.top + inset, area.right - inset, area.bottom - inset)
+            } else {
+                area
+            }
             return GraphPainter.draw(
-                canvas, area, data.contributions.days,
+                canvas, targetArea, data.contributions.days,
                 GraphPainter.Spec(
                     levels = colors.levels,
-                    radiusFraction = design.cellShape.radiusFraction,
+                    radiusFraction = styleTokens?.cellRadiusFractionOverride ?: design.cellShape.radiusFraction,
                     weekStartsMonday = design.weekStartsMonday,
                     weeks = design.range.weeks,
                     maxCellPx = dp(maxCellDp),

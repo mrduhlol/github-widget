@@ -114,7 +114,26 @@ data class WidgetDesign(
     val profileHiddenLinks: Set<String> = emptySet(),
     val profileTypeface: ProfileTypeface = ProfileTypeface.MONO,
     val profileStreakReplaces: ProfileCount? = null,
+    /** Per-widget visual style selection; missing entries default to [WidgetStyle.DEFAULT]. */
+    val styleByLayout: Map<WidgetLayout, WidgetStyle> = emptyMap(),
 ) {
+    /** Returns the persisted style for [targetLayout], defaulting to [WidgetStyle.DEFAULT]. */
+    fun styleFor(targetLayout: WidgetLayout): WidgetStyle = styleByLayout[targetLayout] ?: WidgetStyle.DEFAULT
+
+    /** Returns the active style for this design's current [layout]. */
+    val activeStyle: WidgetStyle get() = styleFor(layout)
+
+    /** Returns a copy with [style] assigned to [targetLayout]. */
+    fun withStyle(targetLayout: WidgetLayout, style: WidgetStyle): WidgetDesign {
+        val updated = styleByLayout.toMutableMap()
+        if (style == WidgetStyle.DEFAULT) {
+            updated.remove(targetLayout)
+        } else {
+            updated[targetLayout] = style
+        }
+        return copy(styleByLayout = updated)
+    }
+
     fun toJson(): String = JSONObject()
         .put("palette", paletteId)
         .put("customColor", customColor)
@@ -147,6 +166,11 @@ data class WidgetDesign(
         .put("profileHiddenLinks", org.json.JSONArray(profileHiddenLinks.sorted()))
         .put("profileTypeface", profileTypeface.name)
         .put("profileStreakReplaces", profileStreakReplaces?.name)
+        .put("styleByLayout", JSONObject().apply {
+            styleByLayout.forEach { (widgetLayout, style) ->
+                if (style != WidgetStyle.DEFAULT) put(widgetLayout.name, style.name)
+            }
+        })
         .toString()
 
     companion object {
@@ -190,6 +214,17 @@ data class WidgetDesign(
                     } ?: emptySet(),
                     profileTypeface = enumOr(o.optString("profileTypeface"), d.profileTypeface),
                     profileStreakReplaces = ProfileCount.entries.firstOrNull { it.name == o.optString("profileStreakReplaces") },
+                    styleByLayout = o.optJSONObject("styleByLayout")?.let { stylesObj ->
+                        buildMap {
+                            val keys = stylesObj.keys()
+                            while (keys.hasNext()) {
+                                val key = keys.next()
+                                val widgetLayout = WidgetLayout.entries.firstOrNull { it.name == key } ?: continue
+                                val style = WidgetStyle.fromNameOrId(stylesObj.optString(key))
+                                if (style != WidgetStyle.DEFAULT) put(widgetLayout, style)
+                            }
+                        }
+                    } ?: emptyMap(),
                 )
             } catch (_: Exception) {
                 WidgetDesign()

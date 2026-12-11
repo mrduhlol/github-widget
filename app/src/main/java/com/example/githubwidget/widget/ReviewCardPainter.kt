@@ -14,6 +14,8 @@ import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.data.ReviewResults
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
+import com.example.githubwidget.design.WidgetStyleRenderer
+import com.example.githubwidget.design.WidgetStyleTokens
 import java.time.Instant
 
 internal object ReviewCardPainter {
@@ -36,12 +38,22 @@ internal object ReviewCardPainter {
         ReviewInboxState("octocat", ReviewResults(requests.size, requests, now.toEpochMilli()))
     }
 
-    fun draw(canvas: Canvas, scale: Float, width: Float, height: Float, design: WidgetDesign, inbox: ReviewInboxState?) {
+    fun draw(
+        canvas: Canvas,
+        scale: Float,
+        width: Float,
+        height: Float,
+        design: WidgetDesign,
+        inbox: ReviewInboxState?,
+        isDark: Boolean = true,
+        styleRenderer: WidgetStyleRenderer? = null,
+        styleTokens: WidgetStyleTokens? = null,
+    ) {
         if (width < 1f || height < 1f) return
         val save = canvas.save()
         canvas.scale(scale, scale)
         try {
-            Card(canvas, width, height, design, inbox).draw()
+            Card(canvas, width, height, design, inbox, styleRenderer, styleTokens).draw()
         } finally {
             canvas.restoreToCount(save)
         }
@@ -53,11 +65,13 @@ internal object ReviewCardPainter {
         val height: Float,
         val design: WidgetDesign,
         val inbox: ReviewInboxState?,
+        val styleRenderer: WidgetStyleRenderer?,
+        val styleTokens: WidgetStyleTokens?,
     ) {
         val palette = design.reviewColor
         val next = design.layout == WidgetLayout.REVIEW_NEXT
-        val textColor = if (next) palette.ink else 0xFFF6EBDD.toInt()
-        val quiet = if (next) palette.ink else ColorUtils.blendARGB(textColor, palette.surface, .23f)
+        val textColor = styleTokens?.textPrimary ?: if (next) palette.ink else 0xFFF6EBDD.toInt()
+        val quiet = styleTokens?.textSecondary ?: if (next) palette.ink else ColorUtils.blendARGB(textColor, palette.surface, .23f)
         val pad = minOf(width * .09f, height * .13f, 18f)
         val right = width - pad
         val interior = right - pad
@@ -65,10 +79,16 @@ internal object ReviewCardPainter {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         fun draw() {
-            val radius = minOf(20f, height * .2f, width * .2f)
+            val radius = minOf(styleTokens?.cornerRadiusOverrideDp ?: 20f, height * .2f, width * .2f)
             val bounds = RectF(0f, 0f, width, height)
-            canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
-            canvas.drawColor(if (next) palette.paper else palette.surface)
+            if (styleRenderer != null && styleTokens != null) {
+                styleRenderer.drawCardBackground(canvas, bounds, radius, 1f, design, styleTokens)
+                styleRenderer.drawCardOverlay(canvas, bounds, radius, 1f, design, styleTokens)
+                canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
+            } else {
+                canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
+                canvas.drawColor(if (next) palette.paper else palette.surface)
+            }
             val requests = orderedRequests(inbox)
             if (requests.isEmpty()) {
                 line(design.layout.label, pad, pad + 13f, interior, 13f, bold = true)
@@ -147,24 +167,24 @@ internal object ReviewCardPainter {
                 val top = (index + 1) * row
                 val middle = top + row / 2f
                 if (index == 0) {
-                    paint.color = palette.highlight
+                    paint.color = styleTokens?.surfaceTileColor ?: palette.highlight
                     canvas.drawRoundRect(pad * .52f, top + 2f, width - pad * .52f, top + row - 2f, 10f, 10f, paint)
                 } else {
-                    paint.color = ColorUtils.setAlphaComponent(palette.paper, 55)
+                    paint.color = styleTokens?.innerBorderColor ?: ColorUtils.setAlphaComponent(palette.paper, 55)
                     paint.strokeWidth = 1f
                     canvas.drawLine(pad, top, right, top, paint)
                 }
                 val hasAvatar = interior >= 118f && row >= 30f
                 val left = if (hasAvatar) pad + 31f else pad
                 if (hasAvatar) initials(request.author ?: request.repository.substringAfter('/'),
-                    pad + 11f, middle, 11f, palette.highlight, palette.paper)
+                    pad + 11f, middle, 11f, styleTokens?.surfaceTileColor ?: palette.highlight, styleTokens?.textPrimary ?: palette.paper)
                 val age = age(request)
                 val ageWidth = if (age == null) 14f else 38f
                 val contentWidth = right - left - ageWidth - 4f
                 line(request.title, left, middle + if (row >= 30f) -1f else 4f, contentWidth, 12f, bold = true)
                 if (row >= 30f) line(repo(request), left, middle + 12f, contentWidth, 10f, color = quiet)
                 line(age?.let { "$it ↗" } ?: "↗", right - ageWidth, middle + 4f, ageWidth, 10f,
-                    color = palette.paper, alignRight = true)
+                    color = styleTokens?.textSecondary ?: palette.paper, alignRight = true)
             }
         }
 
