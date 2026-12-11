@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -783,174 +784,396 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats:
     }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val appColors = AppTheme.colors
     val design by Repository.design.collectAsState()
     val data by Repository.data.collectAsState()
     val username by Repository.username.collectAsState()
     val avatar by Repository.avatar.collectAsState()
-    val placed = rememberPlacedWidgetCounts().values.sum()
-    val weeklyTotal = remember(data) { data?.let { Stats.from(it.contributions).thisWeek } }
+    val placedCounts = rememberPlacedWidgetCounts()
+    val placed = placedCounts.values.sum()
+    val stats = remember(data) { data?.let { Stats.from(it.contributions) } }
+    val recentLevels = remember(data) {
+        data?.contributions?.days?.takeLast(7)?.map { it.level.coerceIn(0, 4) } ?: listOf(0, 1, 2, 1, 3, 2, 4)
+    }
     var showHelp by remember { mutableStateOf(false) }
     val layout = featuredWidgets[index]
     val previewLayout = if (layout == WidgetLayout.CLASSIC) design.contributionLayout else layout
     val previewSize = PreviewSize.WIDE
     val accent = colors.primary
-    val onHero = Color(0xFFF2F5F0)
-    val heroBase = Color(0xFF101619)
+    val gutter = phoneContentGutter(20.dp)
+    val libraryStrip = remember {
+        listOf(
+            WidgetLayout.CLASSIC,
+            WidgetLayout.WEEKLY_GOAL,
+            WidgetLayout.STREAK,
+            WidgetLayout.PROFILE,
+            WidgetLayout.REVIEW_QUEUE,
+        )
+    }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 20.dp),
+        modifier = Modifier.fillMaxSize().background(appColors.canvas).statusBarsPadding(),
+        contentPadding = PaddingValues(start = gutter, end = gutter, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // 1. Compact Header
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = phoneContentGutter(16.dp), vertical = 4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("GH Widgets", style = MaterialTheme.typography.titleMedium)
-                    if (!username.isNullOrBlank()) Text("@$username", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-                OutlinedButton(onClick = {
-                    context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("View home screen") }
-            }
-        }
-        item {
-            Box(
-                Modifier.fillMaxWidth().background(
-                    Brush.linearGradient(listOf(heroBase, lerp(heroBase, accent, .26f))),
-                ),
-            ) {
-                Canvas(Modifier.matchParentSize().clipToBounds()) {
-                    val center = Offset(size.width * .86f, size.height * .87f)
-                    for (ring in 1..12) {
-                        drawCircle(accent.copy(alpha = .17f), ring * 24.dp.toPx(), center, style = Stroke(1.dp.toPx()))
-                    }
-                }
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = phoneContentGutter(16.dp), vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedContent(
-                            targetState = index,
-                            modifier = Modifier.weight(1f),
-                            transitionSpec = {
-                                fadeIn(ExpressiveMotion.defaultEffects()).togetherWith(
-                                    fadeOut(ExpressiveMotion.fastEffects()),
-                                )
-                            },
-                            label = "heroTitle",
-                        ) { targetIndex ->
-                            Text(
-                                featuredTitles[targetIndex],
-                                modifier = Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal),
-                                color = onHero,
-                            )
-                        }
-                        HeroNavigation("Previous widget", previous = true) { index = (index + featuredWidgets.lastIndex) % featuredWidgets.size }
-                        HeroNavigation("Next widget", previous = false) { index = (index + 1) % featuredWidgets.size }
-                    }
-                    Text(
-                        if (index == 0) "Your year of GitHub activity" else layout.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onHero,
-                    )
-                    AnimatedContent(
-                        targetState = index,
-                        modifier = Modifier.fillMaxWidth(),
-                        transitionSpec = {
-                            (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
-                                initialScale = 0.94f,
-                                animationSpec = ExpressiveMotion.defaultSpatial(),
-                            )).togetherWith(
-                                fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
-                                    targetScale = 0.96f,
-                                    animationSpec = ExpressiveMotion.defaultSpatial(),
-                                ),
-                            )
-                        },
-                        label = "heroPreview",
-                    ) { targetIndex ->
-                        val targetLayout = featuredWidgets[targetIndex]
-                        val targetPreviewLayout = if (targetLayout == WidgetLayout.CLASSIC) design.contributionLayout else targetLayout
-                        WidgetPreview(
-                            design.copy(layout = targetPreviewLayout), data ?: SampleData.userData, avatar,
-                            previewSize.widthDp, previewSize.heightDp, modifier = Modifier.fillMaxWidth(),
-                            dark = true, maxScale = 1.6f,
+                    if (username.isNotBlank()) {
+                        Text(
+                            "@$username",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = appColors.textSecondary,
                         )
                     }
-                    if (data == null) Text("Example data", style = MaterialTheme.typography.labelSmall, color = onHero)
-                    LazyRow(
-                        Modifier.fillMaxWidth().selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Text(
+                        "Your widgets",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = appColors.textPrimary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                Surface(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    shape = CircleShape,
+                    color = appColors.card,
+                    border = BorderStroke(1.dp, appColors.hairline),
+                    modifier = Modifier.size(44.dp).semantics { contentDescription = "View home screen" },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Home,
+                            contentDescription = null,
+                            tint = appColors.textPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. "The Stage" Hero Card
+        item {
+            val stageShape = RoundedCornerShape(32.dp)
+            val backdropShape = RoundedCornerShape(20.dp)
+            Surface(
+                shape = stageShape,
+                color = appColors.card,
+                border = BorderStroke(1.dp, appColors.hairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Recessed concentric dot-grid backdrop
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(backdropShape)
+                            .background(appColors.canvas)
+                            .border(1.dp, appColors.hairline.copy(alpha = 0.6f), backdropShape)
+                            .drawBehind {
+                                val step = 16.dp.toPx()
+                                val dotColor = appColors.textPrimary.copy(alpha = 0.06f)
+                                val r = 1.dp.toPx()
+                                var y = step
+                                while (y < size.height) {
+                                    var x = step
+                                    while (x < size.width) {
+                                        drawCircle(dotColor, r, Offset(x, y))
+                                        x += step
+                                    }
+                                    y += step
+                                }
+                            }
+                            .padding(14.dp),
                     ) {
-                        items(featuredLabels.size) { position ->
-                            val isSelected = index == position
-                            val pillCorner by animateDpAsState(
-                                targetValue = if (isSelected) 24.dp else 14.dp,
-                                animationSpec = ExpressiveMotion.fastSpatial(),
-                                label = "heroPillCorner",
-                            )
-                            val pillColor by animateColorAsState(
-                                targetValue = if (isSelected) accent else heroBase,
-                                animationSpec = ExpressiveMotion.defaultEffects(),
-                                label = "heroPillColor",
-                            )
-                            val pillContent by animateColorAsState(
-                                targetValue = if (isSelected) colors.onPrimary else onHero,
-                                animationSpec = ExpressiveMotion.defaultEffects(),
-                                label = "heroPillContent",
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Placement status pill
+                            val statusText = when {
+                                data == null -> "Example data"
+                                placed > 0 -> if (placed == 1) "On home screen" else "$placed on home screen"
+                                else -> "Not placed yet"
+                            }
                             Surface(
-                                color = pillColor,
-                                contentColor = pillContent,
-                                shape = RoundedCornerShape(pillCorner),
-                                border = BorderStroke(1.dp, accent.copy(alpha = .55f)),
+                                shape = RoundedCornerShape(999.dp),
+                                color = appColors.card.copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, appColors.hairline),
                             ) {
-                                Box(
-                                    Modifier.selectable(isSelected, role = Role.RadioButton) { index = position }
-                                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text(featuredLabels[position], style = MaterialTheme.typography.labelMedium) }
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (placed > 0) accent else appColors.textTertiary),
+                                    )
+                                    Text(
+                                        statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = appColors.textSecondary,
+                                    )
+                                }
+                            }
+
+                            AnimatedContent(
+                                targetState = index,
+                                modifier = Modifier.fillMaxWidth(),
+                                transitionSpec = {
+                                    (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = ExpressiveMotion.defaultSpatial(),
+                                    )).togetherWith(
+                                        fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
+                                            targetScale = 0.98f,
+                                            animationSpec = ExpressiveMotion.defaultSpatial(),
+                                        ),
+                                    )
+                                },
+                                label = "heroPreview",
+                            ) { targetIndex ->
+                                val targetLayout = featuredWidgets[targetIndex]
+                                val targetPreviewLayout = if (targetLayout == WidgetLayout.CLASSIC) design.contributionLayout else targetLayout
+                                WidgetPreview(
+                                    design = design.copy(layout = targetPreviewLayout),
+                                    data = data ?: SampleData.userData,
+                                    avatar = avatar,
+                                    widthDp = previewSize.widthDp,
+                                    heightDp = previewSize.heightDp,
+                                    modifier = Modifier.fillMaxWidth().height(176.dp),
+                                    maxScale = 1.4f,
+                                )
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${index + 1} of ${featuredWidgets.size}", Modifier.weight(1f), color = onHero, style = MaterialTheme.typography.labelMedium)
-                        Button(onClick = { onOpen(previewLayout, previewSize) }) { Text("Edit in Workbench") }
+
+                    // Title & subtitle
+                    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            featuredTitles[index],
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = appColors.textPrimary,
+                        )
+                        Text(
+                            if (index == 0) "Your year of GitHub activity" else layout.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColors.textSecondary,
+                        )
+                    }
+
+                    // Connected pill segmented control
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(appColors.raised)
+                            .border(1.dp, appColors.hairline.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(4.dp)
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        featuredLabels.forEachIndexed { position, label ->
+                            val isSelected = index == position
+                            val bg by animateColorAsState(
+                                targetValue = if (isSelected) appColors.card else Color.Transparent,
+                                animationSpec = ExpressiveMotion.defaultEffects(),
+                                label = "segBg",
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(bg)
+                                    .selectable(isSelected, role = Role.RadioButton) { index = position }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) appColors.textPrimary else appColors.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    // Paired equal-width 52dp pill CTAs
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = { onOpen(previewLayout, previewSize) },
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Customize", fontWeight = FontWeight.SemiBold)
+                        }
+                        Surface(
+                            onClick = { if (!WidgetPinning.request(context, previewLayout)) showHelp = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = appColors.raised,
+                            border = BorderStroke(1.dp, appColors.hairline),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Add to home",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = appColors.textPrimary,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+
+        // 3. Weekly Pulse Card
         item {
-            Column(
-                Modifier.padding(horizontal = phoneContentGutter(16.dp), vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Surface(
+                onClick = onStats,
+                shape = RoundedCornerShape(24.dp),
+                color = appColors.card,
+                border = BorderStroke(1.dp, appColors.hairline),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShelfAction("Widget library", "Browse layouts", Modifier.weight(1f)) { showLibrary = true }
-                    ShelfAction("Add widget", "Place on home screen", Modifier.weight(1f)) {
-                        if (!WidgetPinning.request(context, previewLayout)) showHelp = true
-                    }
-                }
-                Text(placedWidgetLabel(placed), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Hairline()
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (weeklyTotal != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stats?.thisWeek?.toString() ?: "—",
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = accent,
+                            )
+                            Text(
+                                text = "this week",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = appColors.textSecondary,
+                                modifier = Modifier.padding(bottom = 5.dp),
+                            )
+                        }
                         Text(
-                            weeklyTotal.toString(),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
-                            color = accent,
+                            text = if (stats != null) "${stats.currentStreak}-day streak · ${stats.today} today"
+                                else "Tap to view full activity",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColors.textSecondary,
                         )
                     }
-                    Text(
-                        if (weeklyTotal == null) "GitHub activity" else "Contributions this week",
-                        Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        recentLevels.forEachIndexed { idx, level ->
+                            val isToday = idx == recentLevels.lastIndex
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(appColors.graph[level])
+                                    .then(if (isToday) Modifier.border(1.dp, accent, RoundedCornerShape(3.dp)) else Modifier),
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "View activity",
+                        tint = appColors.textSecondary,
                     )
-                    TextButton(onClick = onStats) { Text("View activity") }
+                }
+            }
+        }
+
+        // 4. Widget Library Strip
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Library",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = appColors.textPrimary,
+                    )
+                    TextButton(onClick = { showLibrary = true }) {
+                        Text("See all ›", color = accent)
+                    }
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(libraryStrip, key = { it.name }) { itemLayout ->
+                        val tileShape = RoundedCornerShape(20.dp)
+                        Surface(
+                            onClick = { onOpen(itemLayout, PreviewSize.WIDE) },
+                            shape = tileShape,
+                            color = appColors.card,
+                            border = BorderStroke(1.dp, appColors.hairline),
+                            modifier = Modifier.width(156.dp),
+                        ) {
+                            Column(
+                                Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(78.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(appColors.canvas),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    WidgetPreview(
+                                        design = design.copy(layout = itemLayout),
+                                        data = data ?: SampleData.userData,
+                                        avatar = avatar,
+                                        widthDp = 240f,
+                                        heightDp = 116f,
+                                        inbox = if (itemLayout.hasReviewColors) ReviewCardPainter.example else null,
+                                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                                    )
+                                }
+                                Text(
+                                    itemLayout.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = appColors.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
