@@ -209,7 +209,8 @@ object Repository {
     /** True when the cached data is older than [maxAgeMinutes] (or missing). */
     fun isStale(maxAgeMinutes: Long = 30): Boolean {
         val at = _data.value?.fetchedAt ?: return true
-        return System.currentTimeMillis() - at > maxAgeMinutes * 60_000
+        val age = System.currentTimeMillis() - at
+        return age !in 0L..(maxAgeMinutes * 60_000)
     }
 
     /** Fire-and-forget refresh used by the UI (pull to refresh, app open). */
@@ -261,7 +262,7 @@ object Repository {
                 val contributions = fetchContributions(account.name)
                 val oldProfile = account.profile
                 val profileFresh = oldProfile != null &&
-                    System.currentTimeMillis() - oldProfile.fetchedAt < 24 * 3_600_000L
+                    System.currentTimeMillis() - oldProfile.fetchedAt in 0L until (24 * 3_600_000L)
                 val profile = if (profileFresh) oldProfile else try {
                     fetchProfile(account.name)
                 } catch (e: CancellationException) {
@@ -269,16 +270,17 @@ object Repository {
                 } catch (_: Exception) {
                     oldProfile
                 }
+                val avatarUrlChanged = profile?.avatarUrl != oldProfile?.avatarUrl
                 val avatar = profile?.takeIf { !profileFresh || !account.hasAvatar }
                     ?.let { fetchAvatar(it.avatarUrl) }
                 val fresh = UserData(contributions, profile, System.currentTimeMillis())
                 synchronized(accountLock) {
                     ensureActive()
                     if (account.generation != accountGeneration) return@withContext false
-                    if (avatar != null) {
+                    if (avatar != null || avatarUrlChanged) {
                         _avatar.value = avatar
                     }
-                    if (avatar != null || cachedAccountGeneration != account.generation) {
+                    if (avatar != null || avatarUrlChanged || cachedAccountGeneration != account.generation) {
                         writeAvatar(account.name, _avatar.value)
                     }
                     writeCache(fresh)

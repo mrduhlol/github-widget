@@ -38,6 +38,7 @@ class GitHubApiContributionsTest {
             {"total":{"lastYear":7},"contributions":[
                 null, 42, "unexpected", [],
                 {"date":"2026-12-03","count":4,"level":9},
+                {"date":"2026-12-03","count":40,"level":2},
                 {"date":"2026-12-02","count":3,"level":-1},
                 {"date":"2026-12-04","count":8},
                 {"date":"invalid","count":1},
@@ -49,6 +50,20 @@ class GitHubApiContributionsTest {
         assertEquals("octocat", result.username)
         assertEquals(7, result.totalLastYear)
         assertEquals(listOf(Day(today.minusDays(1), 3, 0), Day(today, 4, 4)), result.days)
+    }
+
+    @Test fun whollyUnusableCalendarsFailWithoutReplacingCachedData() {
+        val bodies = listOf(
+            "{",
+            """{"contributions":[]}""",
+            """{"contributions":[{"date":"invalid","count":1}]}""",
+        )
+
+        for (body in bodies) {
+            assertThrows(FetchError.Server::class.java) {
+                GitHubApi.parseContributions("octocat", body, today)
+            }
+        }
     }
 
     @Test fun missingCalendarStillFailsInsteadOfReturningAnEmptySuccess() {

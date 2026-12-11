@@ -2,6 +2,7 @@ package com.example.githubwidget.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -51,20 +52,24 @@ object GitHubApi {
         body: String,
         today: LocalDate = LocalDate.now(ZoneOffset.UTC),
     ): Contributions {
-        val root = JSONObject(body)
+        val root = try {
+            JSONObject(body)
+        } catch (_: JSONException) {
+            throw FetchError.Server(200)
+        }
         val total = root.optJSONObject("total")?.optInt("lastYear", 0) ?: 0
         val arr = root.optJSONArray("contributions") ?: throw FetchError.Server(200)
-        val days = ArrayList<Day>(arr.length())
+        val days = mutableMapOf<LocalDate, Day>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val date = runCatching { LocalDate.parse(o.getString("date")) }.getOrNull() ?: continue
             // The contribution calendar uses UTC dates.
             if (date.isAfter(today)) continue
             val count = o.optInt("count", -1).takeIf { it >= 0 } ?: continue
-            days.add(Day(date, count, o.optInt("level", 0).coerceIn(0, 4)))
+            if (date !in days) days[date] = Day(date, count, o.optInt("level", 0).coerceIn(0, 4))
         }
-        days.sortBy { it.date }
-        return Contributions(username, total, days)
+        if (days.isEmpty()) throw FetchError.Server(200)
+        return Contributions(username, total, days.values.sortedBy { it.date })
     }
 
     /** Accept only web links before displaying or opening public profile metadata. */
@@ -84,7 +89,7 @@ object GitHubApi {
         val links = runCatching {
             val accounts = org.json.JSONArray(get("https://api.github.com/users/${encode(username)}/social_accounts", username))
             (0 until accounts.length()).mapNotNull { i ->
-                val account = accounts.getJSONObject(i)
+                val account = accounts.optJSONObject(i) ?: return@mapNotNull null
                 webUrl(account.optString("url"))?.let { ProfileLink(account.optString("provider", "Social"), it) }
             }
         }.getOrDefault(emptyList()).toMutableList()
@@ -112,7 +117,7 @@ object GitHubApi {
     internal fun fetchReviewRequests(username: String): ReviewResults {
         require(isValidUsername(username))
         val query = encode(reviewQuery(username))
-        val response = get("https://api.github.com/search/issues?q=$query&sort=updated&order=desc&per_page=8",
+        val response = get("https://api.github.com/search/issues?q=$query&sort=created&order=asc&per_page=8",
             username, accept = "application/vnd.github.text+json")
         val json = JSONObject(response)
         if (json.optBoolean("incomplete_results")) throw FetchError.Server(200)

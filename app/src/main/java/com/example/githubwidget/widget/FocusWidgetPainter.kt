@@ -8,6 +8,7 @@ import com.example.githubwidget.design.*
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -17,7 +18,7 @@ import kotlin.math.min
 internal object FocusWidgetPainter {
     data class Activity(val streak: Int, val today: Int, val week: Int)
 
-    fun activity(data: UserData, today: LocalDate = LocalDate.now()): Activity {
+    fun activity(data: UserData, today: LocalDate = LocalDate.now(ZoneOffset.UTC)): Activity {
         val counts = data.contributions.days.associate { it.date to it.count }
         var day = if ((counts[today] ?: 0) > 0) today else today.minusDays(1)
         var streak = 0
@@ -130,7 +131,7 @@ internal object FocusWidgetPainter {
             else -> goal(weeklyGoalPreviewDate)
         }
         private fun goal(weeklyGoalPreviewDate: LocalDate?) {
-            val today = weeklyGoalPreviewDate ?: LocalDate.now()
+            val today = weeklyGoalPreviewDate ?: LocalDate.now(ZoneOffset.UTC)
             val dayIndex = today.dayOfWeek.value - 1
             val monday = today.minusDays(dayIndex.toLong())
             val byDate = data.contributions.days.associate { it.date to it.count }

@@ -74,6 +74,8 @@ data class Stats(
             val thisMonth = YearMonth.from(today)
             val last30Start = today.minusDays(29)
             val prev30Start = today.minusDays(59)
+            val currentWindow = days.filter { !it.date.isBefore(last30Start) }.distinctBy { it.date }
+            val previousWindow = days.filter { it.date >= prev30Start && it.date < last30Start }.distinctBy { it.date }
 
             val months = (11 downTo 0).map { back ->
                 val ym = thisMonth.minusMonths(back.toLong())
@@ -92,11 +94,9 @@ data class Stats(
                 bestDay = best,
                 weekdayTotals = weekdays,
                 months = months,
-                last30 = days.filter { !it.date.isBefore(last30Start) }.sumOf { it.count },
-                previous30 = if (days.isNotEmpty() && !days.first().date.isAfter(prev30Start)) {
-                    days.filter { !it.date.isBefore(prev30Start) && it.date.isBefore(last30Start) }
-                        .sumOf { it.count }
-                } else null,
+                last30 = currentWindow.sumOf { it.count },
+                previous30 = previousWindow.takeIf { it.size == 30 && currentWindow.size == 30 }
+                    ?.sumOf { it.count },
             )
         }
     }
