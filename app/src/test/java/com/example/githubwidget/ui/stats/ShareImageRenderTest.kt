@@ -22,7 +22,10 @@ class ShareImageRenderTest {
     fun renderStudioPosters() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val out = File("build/share-renders").apply { mkdirs() }
-        for (template in listOf(ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE)) {
+        for (template in listOf(
+            ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
+            ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE,
+        )) {
             for (format in ShareFormat.entries) {
                 val config = ShareConfig(template = template, format = format)
                 val bitmap = ShareImage.render(context, SampleData.userData, null, WidgetDesign(), config = config)
@@ -53,7 +56,10 @@ class ShareImageRenderTest {
     fun renderDotAnimations() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         for (anim in DotAnimation.entries) {
-            for (template in listOf(ShareTemplate.EDITORIAL_DARK, ShareTemplate.STORY_RIBBON, ShareTemplate.VINYL)) {
+            for (template in listOf(
+                ShareTemplate.EDITORIAL_DARK, ShareTemplate.STORY_RIBBON, ShareTemplate.VINYL,
+                ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
+            )) {
                 val cfg = ShareConfig(
                     template = template,
                     format = if (template == ShareTemplate.STORY_RIBBON) ShareFormat.STORY else ShareFormat.WIDE,

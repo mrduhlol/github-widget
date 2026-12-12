@@ -42,6 +42,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 enum class ShareTemplate(val label: String) {
+    ALPINE("Alpine"),
+    ORBIT("Orbit"),
+    SPEEDWAY("Speedway"),
     VINYL("Vinyl"),
     LETTERPRESS("Letterpress"),
     PULSE("Pulse"),
@@ -368,7 +371,10 @@ internal object ShareImage {
         val chosenFont = config.numberFont ?: if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
         val bold = { weight: Int -> NumberFont.typeface(context, chosenFont, weight) }
 
-        if (config.template == ShareTemplate.VINYL || config.template == ShareTemplate.LETTERPRESS || config.template == ShareTemplate.PULSE) {
+        if (config.template == ShareTemplate.VINYL || config.template == ShareTemplate.LETTERPRESS ||
+            config.template == ShareTemplate.PULSE || config.template == ShareTemplate.ALPINE ||
+            config.template == ShareTemplate.ORBIT || config.template == ShareTemplate.SPEEDWAY
+        ) {
             drawPoster(c, data, avatar, design, config, theme, stats, numbers, bold, p)
             c.restoreToCount(save)
             return
@@ -615,6 +621,81 @@ internal object ShareImage {
         c.restoreToCount(save)
     }
 
+    private fun drawOrbit(c: Canvas, x: Float, y: Float, r: Float, theme: PosterTheme, phase: Double) {
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.save()
+        c.translate(x, y)
+        c.rotate(-23f)
+        brush.style = Paint.Style.STROKE
+        fun rings(front: Boolean) {
+            repeat(5) { i ->
+                val a = r * (.75f + i * .062f)
+                brush.strokeWidth = r * (if (i == 1) .046f else .012f)
+                brush.color = ColorUtils.blendARGB(theme.accent, theme.textPrimary, i * .17f)
+                c.drawArc(-a, -a * .24f, a, a * .24f, if (front) 0f else 180f, 180f, false, brush)
+            }
+        }
+        rings(false)
+        brush.style = Paint.Style.FILL
+        brush.shader = RadialGradient(-r * .28f, -r * .37f, r,
+            intArrayOf(theme.textPrimary, theme.accent, theme.bgBottom), floatArrayOf(0f, .43f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(0f, 0f, r * .62f, brush)
+        brush.shader = null
+        brush.style = Paint.Style.STROKE
+        rings(true)
+        brush.style = Paint.Style.FILL
+        brush.color = theme.textPrimary
+        c.drawCircle(r * .84f * kotlin.math.cos(phase).toFloat(), r * .202f * kotlin.math.sin(phase).toFloat(), .052f * r, brush)
+        c.restore()
+    }
+
+    private fun drawAlpine(c: Canvas, w: Float, bottom: Float, theme: PosterTheme, phase: Double) {
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        val path = android.graphics.Path()
+        brush.color = theme.accent
+        c.drawCircle(w * .855f, bottom * .69f, bottom * .095f, brush)
+        for (layer in 0..3) {
+            path.rewind()
+            path.moveTo(0f, bottom)
+            for (i in 0..100) {
+                val t = i / 100f
+                val drift = .025 * kotlin.math.sin(phase) * (layer + 1)
+                val ridge = kotlin.math.abs(t - .5f) * .36 +
+                    .045 * kotlin.math.sin(t * 17 + layer * 4 + drift) +
+                    .015 * kotlin.math.sin(t * 49 + layer + drift) +
+                    .006 * kotlin.math.cos(t * 135 + layer)
+                path.lineTo(w * t, bottom * (.82f + layer * .058f - ridge.toFloat()))
+            }
+            path.lineTo(w, bottom)
+            path.close()
+            brush.color = ColorUtils.blendARGB(theme.accent, theme.bgTop, .25f + layer * .20f)
+            c.drawPath(path, brush)
+        }
+    }
+
+    private fun drawSpeedway(c: Canvas, x: Float, y: Float, r: Float, theme: PosterTheme, phase: Double) {
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.save()
+        c.translate(x, y)
+        c.skew(-.32f, 0f)
+        val unit = r * .18f
+        for (row in -4..3) {
+            for (col in -4..3) {
+                if ((row + col) % 2 != 0) continue
+                val wave = (.5 + .5 * kotlin.math.sin(phase + col * .7 + row * .35)).toFloat()
+                brush.color = ColorUtils.blendARGB(theme.accent, theme.textPrimary, wave)
+                c.drawRect(col * unit, row * unit, (col + 1) * unit, (row + 1) * unit, brush)
+            }
+        }
+        brush.color = theme.accent
+        repeat(3) { i ->
+            val left = (-5f - i * .7f) * unit
+            c.drawRect(left, -4 * unit, left + unit * .4f, 4 * unit, brush)
+        }
+        c.restore()
+    }
+
+
     private fun drawPoster(
         c: Canvas, data: UserData, avatar: Bitmap?, design: WidgetDesign, config: ShareConfig,
         theme: PosterTheme, stats: Stats, numbers: NumberFormat, bold: (Int) -> Typeface, p: Float,
@@ -624,6 +705,8 @@ internal object ShareImage {
         val wide = config.format == ShareFormat.WIDE
         val story = config.format == ShareFormat.STORY
         val print = config.template == ShareTemplate.LETTERPRESS
+        val alpine = config.template == ShareTemplate.ALPINE
+        val speedway = config.template == ShareTemplate.SPEEDWAY
         val vinyl = config.template == ShareTemplate.VINYL
         val pad = if (wide) 64f else 68f
         val ink = theme.textPrimary
@@ -634,11 +717,17 @@ internal object ShareImage {
             shader = LinearGradient(0f, 0f, 0f, h, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         })
         val topY = if (story) 110f else if (wide) 36f else 48f
-        val center = if (story) h * 0.27f else if (wide) h * 0.27f else h * 0.30f
-        val radius = if (wide) minOf(h * 0.165f, w * 0.135f) else minOf(h * 0.165f, w * 0.21f)
+        val center = if (story) 490f else if (wide) 245f else h * .302f
+        val radius = if (wide) 134f else minOf(h * .167f, w * .202f)
         val cx = w - pad - radius
         val phase = p * Math.PI * 2
-        if (vinyl) {
+        if (alpine) {
+            drawAlpine(c, w, if (story) 772f else h * (if (wide) .42f else .46f), theme, phase)
+        } else if (speedway) {
+            drawSpeedway(c, pad + radius * 1.21f, center, radius * .88f, theme, phase)
+        } else if (config.template == ShareTemplate.ORBIT) {
+            drawOrbit(c, cx, center, radius, theme, phase)
+        } else if (vinyl) {
             brush.shader = android.graphics.SweepGradient(cx, center,
                 intArrayOf(ink, accent, ink, accent, ink), null)
             c.save()
@@ -680,59 +769,136 @@ internal object ShareImage {
             }
         }
 
-        val caption = text(if (wide) 22f else 24f, muted, mono = true)
+        val caption = text(if (story) 30f else if (wide) 22f else 26f, muted, mono = true)
         val login = data.profile?.login ?: data.contributions.username
-        if (config.showProfile) {
-            val avSize = if (wide) 60f else 70f
-            drawAvatar(c, avatar, data.profile?.displayName ?: login, pad, topY, avSize, accent, ink)
-            c.drawText(ellipsize("@$login", caption, w - 540f), pad + avSize + 20f, topY + avSize * 0.62f, caption)
-        }
         val title = "GITHUB  /  LAST 12 MONTHS"
-        c.drawText(title, w - pad - caption.measureText(title), topY + (if (wide) 38f else 44f), caption)
+        val titleX = w - pad - caption.measureText(title)
+        if (config.showProfile) {
+            val avSize = if (story) 88f else if (wide) 60f else 76f
+            drawAvatar(c, avatar, data.profile?.displayName ?: login, pad, topY, avSize, accent, ink)
+            val loginX = pad + avSize + 20f
+            c.drawText(ellipsize("@$login", caption, titleX - loginX - 32f), loginX, topY + avSize * .62f, caption)
+        }
+        c.drawText(title, titleX, topY + (if (story) 55f else if (wide) 38f else 47f), caption)
         val (value, label) = when (config.headline) {
             ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
             ShareHeadline.STREAK -> numbers.format(stats.longestStreak) to "longest streak (days)"
             ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
         }
-        val available = cx - radius - pad - 32f
+        val available = if (alpine) w * .46f else cx - radius - pad - 48f
         val face = if (print && config.numberFont == null) Typeface.create("serif", Typeface.BOLD) else bold(800)
-        val hero = numberPaint(minOf(h * .17f, 224f), ink, face).apply {
+        val hero = numberPaint(if (wide) 198f else minOf(h * .19f, 242f), ink, face).apply {
             letterSpacing = -.04f
             textSize *= minOf(1f, available / measureText(value))
         }
-        val baseline = center + hero.textSize * .14f
-        c.drawText(value, pad, baseline, hero)
-        val sub = text(if (wide) 34f else 40f, ink, bold = true)
-        c.drawText(label, pad, baseline + hero.textSize * .18f + (if (wide) 36f else 44f), sub)
-
-        val graphTop = if (wide) h * .46f else if (story) h * .49f else h * .51f
-        val graphH = if (wide) 216f else if (story) 260f else minOf(220f, h * .19f)
-        val graph = RectF(pad, graphTop, w - pad, graphTop + graphH)
-        val glowColor = if (theme.isDark) Color.WHITE else theme.accent
-        GraphPainter.draw(c, graph, data.contributions.days, GraphPainter.Spec(
-            levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
-            weekStartsMonday = design.weekStartsMonday, weeks = 53, maxCellPx = 42f,
-            monthLabelPaint = text(if (wide) 20f else 22f, muted),
-            monthLabelHeightPx = if (wide) 32f else 36f,
-            cellGlow = cellGlowLambda(config, p),
-            cellGlowColor = glowColor,
-        ))
-        if (config.showPeakCallout) stats.bestDay?.let { day ->
-            val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
-            c.drawText("Peak day  /  $date  ·  ${numbers.format(day.count)}", pad, graph.bottom + (if (wide) 28f else 40f), caption)
+        val anchor = when {
+            alpine -> w / 2f
+            speedway -> w - pad
+            else -> pad
         }
-        val footY = h - (if (story) 88f else if (wide) 28f else 36f)
-        if (config.showStatsStrip) {
-            val row = if (wide) h * .79f else if (story) h * .78f else h * .80f
-            c.drawLine(pad, row - (if (wide) 18f else 24f), w - pad, row - (if (wide) 18f else 24f), Paint().apply { color = ColorUtils.setAlphaComponent(muted, 110); strokeWidth = 2f })
-            val metrics = listOf("Contributions" to stats.total, "Active days" to stats.activeDays, "Best streak (days)" to stats.longestStreak)
-            metrics.forEachIndexed { i, (key, count) ->
-                val x = pad + i * (w - pad * 2) / 3
-                c.drawText(key, x, row + (if (wide) 10f else 14f), text(if (wide) 22f else 25f, muted))
-                c.drawText(numbers.format(count), x, row + (if (wide) 64f else minOf(84f, h * .072f)), numberPaint(if (wide) 48f else minOf(60f, h * .052f), ink, bold(700)))
+        hero.textAlign = when {
+            alpine -> Paint.Align.CENTER
+            speedway -> Paint.Align.RIGHT
+            else -> Paint.Align.LEFT
+        }
+        if (speedway) hero.textSkewX = -.12f
+        val sub = text(if (wide) 48f else 40f, ink, bold = true).apply { textAlign = hero.textAlign }
+        if (alpine) {
+            hero.textSize = minOf(hero.textSize, h * .138f)
+            c.drawText(label, anchor, h * .168f, sub)
+            c.drawText(value, anchor, (if (story) 505f else h * .292f), hero)
+        } else {
+            val baseline = center + hero.textSize * .14f
+            if (wide) {
+                val gap = 40f
+                hero.textSize *= minOf(1f, (available - gap - sub.measureText(label)) / hero.measureText(value))
+                val numberY = center - (hero.ascent() + hero.descent()) / 2f
+                val labelX = if (speedway) anchor else anchor + hero.measureText(value) + gap
+                val valueX = if (speedway) anchor - sub.measureText(label) - gap else anchor
+                c.drawText(value, valueX, numberY, hero)
+                c.drawText(label, labelX, numberY - 6f, sub)
+            } else {
+                c.drawText(value, anchor, baseline, hero)
+                c.drawText(label, anchor, baseline + hero.textSize * .18f + 48f, sub)
             }
         }
-        if (config.showArchetype) c.drawText(archetype(stats).badge, pad, footY, text(if (wide) 22f else 25f, accent, bold = true, mono = true))
+
+        // Size the grid to its actual cells so its edges line up with the header and stats.
+        val days = data.contributions.days
+        val graphTop = when {
+            story -> 816f
+            wide -> 398f
+            else -> h * .50f
+        }
+        val labelHeight = if (story) 50f else if (wide) 32f else 40f
+        val spec = GraphPainter.Spec(
+            levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
+            weekStartsMonday = design.weekStartsMonday, weeks = 53, maxCellPx = 42f,
+            monthLabelPaint = text(if (story) 30f else if (wide) 22f else 24f, muted),
+            monthLabelHeightPx = labelHeight,
+            cellGlow = cellGlowLambda(config, p),
+            cellGlowColor = if (theme.isDark) Color.WHITE else theme.accent,
+        )
+        fun grid(top: Float, weeks: Int, entries: List<com.example.githubwidget.data.Day>): Float {
+            val cell = (w - 2 * pad) / (weeks + (weeks - 1) * GraphPainter.GAP)
+            val bottom = top + labelHeight + cell * (7 + 6 * GraphPainter.GAP)
+            GraphPainter.draw(c, RectF(pad, top, w - pad, bottom), entries, spec.copy(weeks = weeks))
+            return bottom
+        }
+        val graphBottom = if (story) {
+            // Wrap at a week boundary, keeping the newest 26 weeks on the second line.
+            val latest = days.lastOrNull()?.date ?: java.time.LocalDate.now()
+            val split = GraphPainter.weekStart(latest, design.weekStartsMonday).minusWeeks(25)
+            val earlier = days.takeWhile { it.date < split }
+            val end = split.minusDays(1)
+            val first = if (earlier.lastOrNull()?.date == end) earlier
+                else earlier + com.example.githubwidget.data.Day(end, 0, 0)
+            val middle = grid(graphTop, 27, first)
+            grid(middle + 38f, 26, days.drop(earlier.size))
+        } else {
+            grid(graphTop, 53, days)
+        }
+        val footY = h - (if (story) 88f else if (wide) 32f else 48f)
+        val statSize = when {
+            story -> 86f
+            wide -> 54f
+            else -> h * .066f
+        }
+        val statsBase = footY - (if (story) 116f else if (wide) 62f else h * .092f)
+        val ruleY = statsBase - statSize * 1.27f - (if (story) 64f else if (wide) 40f else 56f)
+        val peakY = graphBottom + (ruleY - graphBottom) * .55f + caption.textSize * .3f
+        if (config.showPeakCallout) stats.bestDay?.let { day ->
+            val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
+            val peak = text(if (story) 34f else if (wide) 24f else 30f, ink, mono = true)
+            c.drawText("Peak day  /  $date", pad, peakY, peak)
+            peak.textAlign = Paint.Align.RIGHT
+            val unit = if (day.count == 1) "contribution" else "contributions"
+            c.drawText("${numbers.format(day.count)} $unit", w - pad, peakY, peak)
+        }
+        if (config.showStatsStrip) {
+            val rule = Paint().apply { color = ColorUtils.setAlphaComponent(muted, 110); strokeWidth = 2f }
+            c.drawLine(pad, ruleY, w - pad, ruleY, rule)
+            val metrics = listOf("Contributions" to stats.total, "Active days" to stats.activeDays, "Best streak (days)" to stats.longestStreak)
+            val labelPaint = text(if (story) 32f else if (wide) 24f else 28f, muted)
+            val statPaint = numberPaint(statSize, ink, bold(700))
+            val maxWidth = (w - 2 * pad) / 3 - 16f
+            val widest = metrics.maxOf { statPaint.measureText(numbers.format(it.second)) }
+            statPaint.textSize *= minOf(1f, maxWidth / widest)
+            metrics.forEachIndexed { i, (key, count) ->
+                val align = when (i) {
+                    0 -> Paint.Align.LEFT
+                    1 -> Paint.Align.CENTER
+                    else -> Paint.Align.RIGHT
+                }
+                val x = pad + i * (w - pad * 2) / 2
+                labelPaint.textAlign = align
+                statPaint.textAlign = align
+                c.drawText(key, x, statsBase - statSize * 1.04f, labelPaint)
+                c.drawText(numbers.format(count), x, statsBase, statPaint)
+            }
+        }
+
+        if (config.showArchetype) c.drawText(archetype(stats).badge, pad, footY, text(if (story) 30f else if (wide) 22f else 26f, accent, bold = true, mono = true))
         if (config.showBranding) c.drawText("GH Widgets", w - pad - caption.measureText("GH Widgets"), footY, caption)
     }
 
@@ -955,9 +1121,13 @@ internal object ShareImage {
         val palette = Palettes.colors(context, effectiveDesign, dark = !isLight)
         val cellR = cellShapeOverride?.radiusFraction
         val base = when (template) {
+            ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
             ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE -> {
                 val paper = template == ShareTemplate.LETTERPRESS
                 val bg = when (template) {
+                    ShareTemplate.ALPINE -> 0xFF201631.toInt()
+                    ShareTemplate.ORBIT -> 0xFF0B0D26.toInt()
+                    ShareTemplate.SPEEDWAY -> 0xFF102EAA.toInt()
                     ShareTemplate.VINYL -> 0xFF2B0C20.toInt()
                     ShareTemplate.PULSE -> 0xFF081811.toInt()
                     else -> 0xFFFFF0D6.toInt()
@@ -967,6 +1137,9 @@ internal object ShareImage {
                 val accent = when {
                     dotPaletteId != null -> palette.accent
                     isLight -> 0xFFBF3515.toInt()
+                    template == ShareTemplate.ALPINE -> 0xFFFF996B.toInt()
+                    template == ShareTemplate.ORBIT -> 0xFFAC90FF.toInt()
+                    template == ShareTemplate.SPEEDWAY -> 0xFFFFDA36.toInt()
                     template == ShareTemplate.PULSE -> 0xFFBEFF47.toInt()
                     paper -> 0xFFFF865D.toInt()
                     else -> 0xFFFF659A.toInt()
