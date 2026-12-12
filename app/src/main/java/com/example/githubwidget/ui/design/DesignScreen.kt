@@ -145,10 +145,15 @@ import com.example.githubwidget.ui.theme.numberFontFamily
 import com.example.githubwidget.widget.WidgetUpdater
 import com.example.githubwidget.widget.WidgetKind
 
+private enum class EditorTab(val label: String) {
+    LOOK("Look"),
+    CONTENT("Content"),
+    FINE_TUNE("Fine-tune"),
+}
+
 /**
- * The "Widget" tab: a live preview followed by simple visual
- * choices below it. Every change is saved and applied to the home-screen
- * widget immediately — there's no Save button to forget.
+ * The "Widget" tab: a sticky live preview above focused editor tabs.
+ * Every change is saved and applied to the home-screen widget immediately.
  */
 @Composable
 fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> Unit, onOpenStats: () -> Unit) {
@@ -167,12 +172,16 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
             refreshReviewInbox(context, username)
         }
     }
-    var profilePanel by rememberSaveable { mutableStateOf("Content") }
+    val tabs = remember(layout) {
+        if (layout == WidgetLayout.STREAK) listOf(EditorTab.LOOK, EditorTab.FINE_TUNE)
+        else listOf(EditorTab.LOOK, EditorTab.CONTENT, EditorTab.FINE_TUNE)
+    }
+    var activeTab by rememberSaveable(layout) { mutableStateOf(EditorTab.LOOK) }
+    if (activeTab !in tabs) activeTab = tabs.first()
     var previewSize by rememberSaveable(layout, initialSize) { mutableStateOf(initialSize) }
     val widgetKinds = editorWidgetKinds(layout, previewSize)
     val placedCounts = rememberPlacedWidgetCounts()
     val hasWidget = widgetKinds.any { (placedCounts[it] ?: 0) > 0 }
-    val totalPlaced = placedCounts.values.sum()
     var showHelp by remember { mutableStateOf(false) }
     var pickingColor by remember { mutableStateOf(false) }
     val isProfile = layout == WidgetLayout.PROFILE
@@ -185,255 +194,291 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
         if (!WidgetPinning.request(context, layout, previewSize == PreviewSize.PORTRAIT)) showHelp = true
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize().background(AppTheme.colors.canvas).statusBarsPadding(),
-        contentPadding = PaddingValues(start = phoneContentGutter(20.dp), end = phoneContentGutter(20.dp), top = 4.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
-            Column(
-                Modifier
-                    .fillMaxWidth(),
+    val gutter = phoneContentGutter(20.dp)
+    Column(Modifier.fillMaxSize().background(AppTheme.colors.canvas).statusBarsPadding()) {
+        // Pinned top bar + live preview + tab switcher so changes are always visible.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = gutter, vertical = 4.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("‹  All widgets")
+                TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text("‹  ${layout.label}", style = MaterialTheme.typography.titleMedium,
+                        color = AppTheme.colors.textPrimary, modifier = Modifier.semantics { heading() })
                 }
-                Text(layout.label, style = MaterialTheme.typography.headlineLarge,
-                    color = AppTheme.colors.textPrimary, modifier = Modifier.semantics { heading() })
-                Spacer(Modifier.height(4.dp))
-                Text(layout.description, style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.textSecondary)
-                Spacer(Modifier.height(12.dp))
-                AddWidgetCard(totalPlaced, hasWidget, onAdd = ::addWidget, onHelp = { showHelp = true })
-                Spacer(Modifier.height(20.dp))
-                AnimatedContent(
-                    targetState = previewSize,
-                    modifier = Modifier.fillMaxWidth(),
-                    transitionSpec = {
-                        (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
-                            initialScale = 0.94f,
-                            animationSpec = ExpressiveMotion.defaultSpatial(),
-                        )).togetherWith(
-                            fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
-                                targetScale = 0.96f,
-                                animationSpec = ExpressiveMotion.defaultSpatial(),
-                            ),
-                        ).using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
-                    },
-                    label = "previewSize",
-                ) { activeSize ->
-                    val previewMaxWidth = when (activeSize) {
-                        PreviewSize.SMALL -> 226.dp
-                        PreviewSize.PORTRAIT -> 160.dp
-                        else -> 376.dp
-                    }
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        WallpaperBackdrop(
-                            surface = if (layout == WidgetLayout.CLASSIC) Modifier.cuttingMat() else Modifier,
-                            modifier = if (isProfile) Modifier.widthIn(max = previewMaxWidth)
-                                else Modifier,
-                            contentPadding = if (isProfile) PaddingValues(8.dp)
-                                else PaddingValues(horizontal = 16.dp, vertical = 22.dp),
-                        ) {
-                            WidgetPreview(
-                                design = design,
-                                data = data,
-                                avatar = if (realData != null) avatar else null,
-                                widthDp = activeSize.widthDp,
-                                heightDp = activeSize.heightDp,
-                                inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
-                                    else inbox.takeIf { layout.isReviewWidget },
-                                modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(activeSize.widthDp / activeSize.heightDp)
-                                    else Modifier.fillMaxWidth().height(when (activeSize) {
-                                        PreviewSize.PORTRAIT -> 320.dp
-                                        PreviewSize.LARGE -> 250.dp
-                                        else -> 180.dp
-                                    }),
-                                maxScale = if (isProfile) 1.25f else 1f,
-                                onRefresh = if (canRefreshGraph) {
-                                    {
-                                        if (Repository.refreshState.value !is RefreshState.Loading) {
-                                            graphRefreshRequested = true
-                                            Repository.refreshAsync()
-                                        }
-                                    }
-                                } else null,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                val isGraphLoading = canRefreshGraph && graphRefreshRequested && refreshState == RefreshState.Loading
-                if (isGraphLoading) {
-                    WavyLinearProgressIndicator(Modifier.padding(bottom = 6.dp))
-                }
-                val graphStatus = if (canRefreshGraph && graphRefreshRequested) {
-                    when (val status = refreshState) {
-                        RefreshState.Loading -> "Updating activity?"
-                        is RefreshState.Failed -> status.message
-                        RefreshState.Idle -> null
-                    }
-                } else null
-                if (graphStatus != null) {
-                    Text(
-                        graphStatus,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppTheme.colors.textSecondary,
-                    )
-                } else if (realData == null && !design.layout.isReviewWidget) {
-                    Text("Example data · Refresh Stats to load your activity", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
-                }
-                if (layout.hasReviewColors && inbox.results == null) {
-                    Text("Example pull requests", style = MaterialTheme.typography.bodySmall,
-                        color = AppTheme.colors.textSecondary)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Preview size",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = AppTheme.colors.textSecondary,
-                )
-                Spacer(Modifier.height(6.dp))
-                SegmentedChoice(
-                    options = PreviewSize.entries,
-                    selected = previewSize,
-                    label = { it.label },
-                    onSelect = { previewSize = it },
-                )
-            }
-        }
-        item {
-            StylePickerSection(
-                layout = layout,
-                design = design,
-                data = data,
-                avatar = if (realData != null) avatar else null,
-                inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
-                    else inbox.takeIf { layout.isReviewWidget },
-                onSelect = { style -> update { it.withStyle(layout, style) } },
-            )
-        }
-        if (design.layout == WidgetLayout.PROFILE) {
-            item { SegmentedChoice(listOf("Content", "Appearance"), profilePanel, { it }, { profilePanel = it }) }
-            if (profilePanel == "Content") item { ProfileCardOptions(design, ::update) }
-        }
-        if (layout.hasReviewColors) {
-            item {
-                SectionCard(title = "Widget color", subtitle = "Shared by Up Next and Review Queue.") {
-                    SegmentedChoice(ReviewColor.entries, design.reviewColor, { it.label },
-                        { color -> update { it.copy(reviewColor = color) } })
-                }
-            }
-        } else if (design.layout != WidgetLayout.PROFILE || profilePanel == "Appearance") {
-            item {
-                if (layout == WidgetLayout.STREAK) {
-                    SectionCard(title = "Aurora color", subtitle = "Used when you contribute today.") {
-                        val day = LocalDate.now(ZoneOffset.UTC)
-                        val example = remember(day) {
-                            val sample = SampleData.userData
-                            sample.copy(contributions = sample.contributions.copy(days =
-                                (0L..5L).map { Day(day.minusDays(it), if (it < 5) 1 else 0, 1) }))
-                        }
-                        WidgetPreview(design, example, null, 340f, 170f,
-                            Modifier.fillMaxWidth().height(135.dp), dark = true)
-                        Text("Active state · Example", style = MaterialTheme.typography.bodySmall,
-                            color = AppTheme.colors.textSecondary)
-                        Spacer(Modifier.height(8.dp))
-                        SegmentedChoice(AuroraColor.entries, design.auroraColor, { it.label },
-                            { color -> update { it.copy(auroraColor = color) } })
-                    }
-                } else {
-                    SectionCard(title = "Colors") {
-                        PaletteRow(design, onSelect = { id -> update { it.copy(paletteId = id) } }, onCustom = { pickingColor = true })
-                    }
-                }
-            }
-            item {
-                SectionCard(title = "Font") {
-                    if (design.layout == WidgetLayout.PROFILE) {
-                        Field("Name and username") {
-                            SegmentedChoice(ProfileTypeface.entries, design.profileTypeface, { it.label },
-                                { face -> update { it.copy(profileTypeface = face) } })
-                        }
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    Field("Typeface", hint = "Used for numbers in widgets, Stats and share images. Dot matrix keeps small labels in a regular font.") {
-                        NumberFontChoice(onSelect = { Repository.setNumberFont(it) })
-                    }
-                }
-            }
-            item {
-                SectionCard(title = "Background") {
-                    if (layout != WidgetLayout.STREAK) Field("Card color", hint = if (design.background == Background.AUTO) "Light or dark, following your phone's setting" else null) {
-                        SegmentedChoice(Background.entries, design.background, { it.label }, { b -> update { it.copy(background = b) } })
-                    }
-                    if (layout != WidgetLayout.STREAK) Spacer(Modifier.height(20.dp))
-                    OpacitySlider(design.opacity) { v -> update { it.copy(opacity = v) } }
-                    if (layout != WidgetLayout.PROFILE && layout != WidgetLayout.STREAK) {
-                        Spacer(Modifier.height(16.dp))
-                        Field("Corners") {
-                            SegmentedChoice(Corners.entries, design.corners, { it.label }, { c -> update { it.copy(corners = c) } })
-                        }
-                    }
-                }
-            }
-        }
-        if (design.layout in listOf(WidgetLayout.CLASSIC, WidgetLayout.GRAPH, WidgetLayout.NUMBERS)) item {
-            SectionCard(title = "Graph") {
-                Field(
-                    "How much to show",
-                    hint = if (design.range == Range.AUTO) "Shows as many weeks as fit. Make the widget wider to see more." else null,
+                Button(
+                    onClick = ::addWidget,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 38.dp),
                 ) {
-                    SegmentedChoice(Range.entries, design.range, { it.label }, { r -> update { it.copy(range = r) } })
-                }
-                Spacer(Modifier.height(20.dp))
-                Field("Square shape") {
-                    SegmentedChoice(CellShape.entries, design.cellShape, { it.label }, { s -> update { it.copy(cellShape = s) } })
-                }
-                Spacer(Modifier.height(20.dp))
-                Field("Weeks start on") {
-                    SegmentedChoice(
-                        listOf(false, true), design.weekStartsMonday,
-                        { if (it) "Monday" else "Sunday" },
-                        { m -> update { it.copy(weekStartsMonday = m) } },
-                    )
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (hasWidget) "Add another" else "Add widget", style = MaterialTheme.typography.labelLarge)
                 }
             }
-        }
-        if (design.layout.isWeeklyGoal) {
-            item {
-                SectionCard(title = "Weekly goal", subtitle = "Contribution count · Monday to Sunday") {
-                    Field("Target", hint = "${design.weeklyGoal} contributions per week") {
-                        Slider(
-                            value = design.weeklyGoal.toFloat().coerceIn(1f, 200f),
-                            modifier = Modifier.semantics { contentDescription = "Weekly contribution target" },
-                            onValueChange = { value -> update { it.copy(weeklyGoal = value.toInt().coerceIn(1, 200)) } },
-                            valueRange = 1f..200f,
+            Spacer(Modifier.height(6.dp))
+            AnimatedContent(
+                targetState = previewSize,
+                modifier = Modifier.fillMaxWidth(),
+                transitionSpec = {
+                    (fadeIn(ExpressiveMotion.defaultEffects()) + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = ExpressiveMotion.defaultSpatial(),
+                    )).togetherWith(
+                        fadeOut(ExpressiveMotion.fastEffects()) + scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = ExpressiveMotion.defaultSpatial(),
+                        ),
+                    ).using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
+                },
+                label = "previewSize",
+            ) { activeSize ->
+                val previewMaxWidth = when (activeSize) {
+                    PreviewSize.SMALL -> 200.dp
+                    PreviewSize.PORTRAIT -> 136.dp
+                    else -> 360.dp
+                }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    WallpaperBackdrop(
+                        surface = if (layout == WidgetLayout.CLASSIC) Modifier.cuttingMat() else Modifier,
+                        modifier = if (isProfile) Modifier.widthIn(max = previewMaxWidth) else Modifier,
+                        contentPadding = if (isProfile) PaddingValues(8.dp)
+                            else PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                    ) {
+                        WidgetPreview(
+                            design = design,
+                            data = data,
+                            avatar = if (realData != null) avatar else null,
+                            widthDp = activeSize.widthDp,
+                            heightDp = activeSize.heightDp,
+                            inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                                else inbox.takeIf { layout.isReviewWidget },
+                            modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(activeSize.widthDp / activeSize.heightDp)
+                                else Modifier.fillMaxWidth().height(when (activeSize) {
+                                    PreviewSize.PORTRAIT -> 210.dp
+                                    PreviewSize.LARGE -> 190.dp
+                                    else -> 150.dp
+                                }),
+                            maxScale = if (isProfile) 1.25f else 1f,
+                            onRefresh = if (canRefreshGraph) {
+                                {
+                                    if (Repository.refreshState.value !is RefreshState.Loading) {
+                                        graphRefreshRequested = true
+                                        Repository.refreshAsync()
+                                    }
+                                }
+                            } else null,
                         )
                     }
                 }
             }
-        }
-        item {
-            when {
-                design.layout == WidgetLayout.PROFILE || design.layout == WidgetLayout.STREAK -> Unit
-                design.layout.isReviewWidget -> ReviewInboxSection(inbox)
-                design.layout.isWeeklyGoal -> Text(
-                    "Colors and fonts are shared. Each widget keeps its own type. All widgets use your connected GitHub profile.",
-                    style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary,
-                )
-                else -> ShowOnWidget(design, ::update)
+            val isGraphLoading = canRefreshGraph && graphRefreshRequested && refreshState == RefreshState.Loading
+            if (isGraphLoading) {
+                WavyLinearProgressIndicator(Modifier.padding(top = 6.dp))
             }
-        }
-        item {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (realData != null) {
-                    TextButton(onClick = onOpenStats, modifier = Modifier.heightIn(min = 48.dp)) { Text("See your full activity") }
+            val graphStatus = if (canRefreshGraph && graphRefreshRequested) {
+                when (val status = refreshState) {
+                    RefreshState.Loading -> "Updating activity…"
+                    is RefreshState.Failed -> status.message
+                    RefreshState.Idle -> null
                 }
-                if (design != WidgetDesign(layout = layout, contributionLayout = design.contributionLayout)) {
-                    TextButton(onClick = { update { WidgetDesign(layout = layout, contributionLayout = it.contributionLayout) } }) {
-                        Text("Reset to the original look", color = AppTheme.colors.textSecondary)
+            } else null
+            if (graphStatus != null) {
+                Text(
+                    graphStatus,
+                    modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppTheme.colors.textSecondary,
+                )
+            } else if (realData == null && !design.layout.isReviewWidget) {
+                Text("Example data · Refresh Stats to load your activity",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
+            } else if (layout.hasReviewColors && inbox.results == null) {
+                Text("Example pull requests",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.textSecondary)
+            }
+            Spacer(Modifier.height(10.dp))
+            SegmentedChoice(
+                options = tabs,
+                selected = activeTab,
+                label = { it.label },
+                onSelect = { activeTab = it },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Hairline()
+
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = gutter, end = gutter, top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (activeTab) {
+                EditorTab.LOOK -> {
+                    item {
+                        StylePickerSection(
+                            layout = layout,
+                            design = design,
+                            data = data,
+                            avatar = if (realData != null) avatar else null,
+                            inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                                else inbox.takeIf { layout.isReviewWidget },
+                            onSelect = { style -> update { it.withStyle(layout, style) } },
+                        )
+                    }
+                    if (layout.hasReviewColors) {
+                        item {
+                            SectionCard(title = "Widget color", subtitle = "Shared by Up Next and Review Queue.") {
+                                SegmentedChoice(ReviewColor.entries, design.reviewColor, { it.label },
+                                    { color -> update { it.copy(reviewColor = color) } })
+                            }
+                        }
+                    } else if (layout == WidgetLayout.STREAK) {
+                        item {
+                            SectionCard(title = "Aurora color", subtitle = "Used when you contribute today.") {
+                                val day = LocalDate.now(ZoneOffset.UTC)
+                                val example = remember(day) {
+                                    val sample = SampleData.userData
+                                    sample.copy(contributions = sample.contributions.copy(days =
+                                        (0L..5L).map { Day(day.minusDays(it), if (it < 5) 1 else 0, 1) }))
+                                }
+                                WidgetPreview(design, example, null, 340f, 170f,
+                                    Modifier.fillMaxWidth().height(135.dp), dark = true)
+                                Text("Active state · Example", style = MaterialTheme.typography.bodySmall,
+                                    color = AppTheme.colors.textSecondary)
+                                Spacer(Modifier.height(8.dp))
+                                SegmentedChoice(AuroraColor.entries, design.auroraColor, { it.label },
+                                    { color -> update { it.copy(auroraColor = color) } })
+                            }
+                        }
+                    } else {
+                        item {
+                            SectionCard(title = "Colors") {
+                                PaletteRow(design, onSelect = { id -> update { it.copy(paletteId = id) } }, onCustom = { pickingColor = true })
+                            }
+                        }
+                        item {
+                            SectionCard(title = "Card color") {
+                                Field("Background", hint = if (design.background == Background.AUTO) "Light or dark, following your phone's setting" else null) {
+                                    SegmentedChoice(Background.entries, design.background, { it.label }, { b -> update { it.copy(background = b) } })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                EditorTab.CONTENT -> {
+                    when {
+                        design.layout == WidgetLayout.PROFILE -> item { ProfileCardOptions(design, ::update) }
+                        design.layout.isReviewWidget -> item { ReviewInboxSection(inbox) }
+                        design.layout.isWeeklyGoal -> item {
+                            SectionCard(title = "Weekly goal", subtitle = "Contribution count · Monday to Sunday") {
+                                Field("Target", hint = "${design.weeklyGoal} contributions per week") {
+                                    Slider(
+                                        value = design.weeklyGoal.toFloat().coerceIn(1f, 200f),
+                                        modifier = Modifier.semantics { contentDescription = "Weekly contribution target" },
+                                        onValueChange = { value -> update { it.copy(weeklyGoal = value.toInt().coerceIn(1, 200)) } },
+                                        valueRange = 1f..200f,
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            item { ShowOnWidget(design, ::update) }
+                            if (design.layout in listOf(WidgetLayout.CLASSIC, WidgetLayout.GRAPH, WidgetLayout.NUMBERS)) {
+                                item {
+                                    SectionCard(title = "Time range") {
+                                        Field(
+                                            "How much to show",
+                                            hint = if (design.range == Range.AUTO) "Shows as many weeks as fit. Make the widget wider to see more." else null,
+                                        ) {
+                                            SegmentedChoice(Range.entries, design.range, { it.label }, { r -> update { it.copy(range = r) } })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                EditorTab.FINE_TUNE -> {
+                    item {
+                        SectionCard(title = "Preview size") {
+                            SegmentedChoice(
+                                options = PreviewSize.entries,
+                                selected = previewSize,
+                                label = { it.label },
+                                onSelect = { previewSize = it },
+                            )
+                        }
+                    }
+                    if (!layout.hasReviewColors) {
+                        item {
+                            SectionCard(title = "Surface") {
+                                OpacitySlider(design.opacity) { v -> update { it.copy(opacity = v) } }
+                                if (layout != WidgetLayout.PROFILE && layout != WidgetLayout.STREAK) {
+                                    Spacer(Modifier.height(16.dp))
+                                    Field("Corners") {
+                                        SegmentedChoice(Corners.entries, design.corners, { it.label }, { c -> update { it.copy(corners = c) } })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (design.layout in listOf(WidgetLayout.CLASSIC, WidgetLayout.GRAPH, WidgetLayout.NUMBERS)) {
+                        item {
+                            SectionCard(title = "Grid") {
+                                Field("Square shape") {
+                                    SegmentedChoice(CellShape.entries, design.cellShape, { it.label }, { s -> update { it.copy(cellShape = s) } })
+                                }
+                                Spacer(Modifier.height(16.dp))
+                                Field("Weeks start on") {
+                                    SegmentedChoice(
+                                        listOf(false, true), design.weekStartsMonday,
+                                        { if (it) "Monday" else "Sunday" },
+                                        { m -> update { it.copy(weekStartsMonday = m) } },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!layout.hasReviewColors) {
+                        item {
+                            SectionCard(title = "Font") {
+                                if (design.layout == WidgetLayout.PROFILE) {
+                                    Field("Name and username") {
+                                        SegmentedChoice(ProfileTypeface.entries, design.profileTypeface, { it.label },
+                                            { face -> update { it.copy(profileTypeface = face) } })
+                                    }
+                                    Spacer(Modifier.height(16.dp))
+                                }
+                                Field("Typeface", hint = "Used for numbers in widgets, Stats and share images. Dot matrix keeps small labels in a regular font.") {
+                                    NumberFontChoice(onSelect = { Repository.setNumberFont(it) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (realData != null) {
+                        TextButton(onClick = onOpenStats, modifier = Modifier.heightIn(min = 48.dp)) { Text("See your full activity") }
+                    }
+                    if (design != WidgetDesign(layout = layout, contributionLayout = design.contributionLayout)) {
+                        TextButton(onClick = { update { WidgetDesign(layout = layout, contributionLayout = it.contributionLayout) } }) {
+                            Text("Reset to the original look", color = AppTheme.colors.textSecondary)
+                        }
                     }
                 }
             }
