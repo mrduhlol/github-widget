@@ -69,7 +69,7 @@ object WidgetRenderer {
         replayElapsedMs: Long? = null,
         weeklyGoalPreviewDate: LocalDate? = null,
     ): RenderedLayers {
-        val bgBudget = (maxPixels * 0.35f).toInt().coerceAtLeast(1)
+        val bgBudget = minOf(maxPixels / 10, 60_000).coerceAtLeast(1)
         val fgBudget = (maxPixels - bgBudget).coerceAtLeast(1)
         val bg = render(
             context, design, data, avatar, widthDp, heightDp, dark, placeholder,
