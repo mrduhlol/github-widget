@@ -48,4 +48,24 @@ class ShareImageRenderTest {
             File(out, "share_${font.name.lowercase()}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    @Test
+    fun renderDotAnimations() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        for (anim in DotAnimation.entries) {
+            for (template in listOf(ShareTemplate.EDITORIAL_DARK, ShareTemplate.STORY_RIBBON, ShareTemplate.VINYL)) {
+                val cfg = ShareConfig(
+                    template = template,
+                    format = if (template == ShareTemplate.STORY_RIBBON) ShareFormat.STORY else ShareFormat.WIDE,
+                    exportType = ExportType.GIF,
+                    dotAnimation = anim,
+                    twinkleSpeed = TwinkleSpeed.MEDIUM,
+                )
+                val bmp = ShareImage.render(ctx, SampleData.userData, null, WidgetDesign(), config = cfg, progress = 0.35f)
+                assertEquals(cfg.format.width, bmp.width)
+                assertEquals(cfg.format.height, bmp.height)
+                bmp.recycle()
+            }
+        }
+    }
 }

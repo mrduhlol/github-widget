@@ -279,7 +279,20 @@ internal fun ShareStudioSheet(
 
                 if (isAnimated) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Dot twinkle speed", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                        Text("Dot animation", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(DotAnimation.entries) { anim ->
+                                FilterChip(
+                                    selected = config.dotAnimation == anim,
+                                    onClick = { updateConfig(config.copy(dotAnimation = anim)) },
+                                    label = { Text(anim.label) },
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Animation speed", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
                         SegmentedChoice(
                             options = TwinkleSpeed.entries,
                             selected = config.twinkleSpeed,

@@ -2,8 +2,8 @@
 
 See your GitHub contributions on your Android home screen. All you need is your GitHub username.
 
-**Latest version: [v3.21](https://github.com/mrduhlol/github-widget/releases/tag/v3.21)**
+**Latest version: [v3.22](https://github.com/mrduhlol/github-widget/releases/tag/v3.22)**
 
-[Download GH Widgets v3.21 (Signed Android APK)](https://github.com/mrduhlol/github-widget/releases/latest/download/gh-widgets.apk)
+[Download GH Widgets v3.22 (Signed Android APK)](https://github.com/mrduhlol/github-widget/releases/latest/download/gh-widgets.apk)
 
 Requires Android 8.0 or later. Install the APK, enter your username, and choose a widget to add to your home screen.
