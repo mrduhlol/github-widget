@@ -85,6 +85,7 @@ import com.example.githubwidget.data.Repository
 import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
+import com.example.githubwidget.ui.components.AppUpdateDialog
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.ExpressiveLoadingIndicator
 import com.example.githubwidget.ui.components.Hairline
@@ -527,17 +528,9 @@ private fun UpdateCheckRow(currentVersion: String?) {
 
     val info = available
     if (showDialog && info != null) {
-        ConfirmDialog(
-            title = "Update available",
-            body = "Version ${info.latestVersion} is out" +
-                (if (currentVersion != null) " (you have $currentVersion)" else "") +
-                ". Download the complete new app APK. Install it over this version to keep your profile and settings.",
-            confirm = "Download full app",
-            onConfirm = {
-                showDialog = false
-                AppUpdate.markPrompted(context, info.latestVersion)
-                openUrl(context, info.downloadUrl)
-            },
+        AppUpdateDialog(
+            info = info,
+            currentVersion = currentVersion,
             onDismiss = {
                 showDialog = false
                 AppUpdate.markPrompted(context, info.latestVersion)

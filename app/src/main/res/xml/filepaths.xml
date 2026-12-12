@@ -2,4 +2,6 @@
 <paths>
     <!-- Share images are written to cacheDir/shared. -->
     <cache-path name="shared" path="shared/" />
+    <!-- Downloaded update APKs are written to cacheDir/updates. -->
+    <cache-path name="updates" path="updates/" />
 </paths>

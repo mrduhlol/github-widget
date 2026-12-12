@@ -67,6 +67,7 @@ import com.example.githubwidget.data.AppUpdateInfo
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.design.WidgetLayout
 import com.example.githubwidget.ui.components.AppIcons
+import com.example.githubwidget.ui.components.AppUpdateDialog
 import com.example.githubwidget.ui.components.PreviewSize
 import com.example.githubwidget.ui.design.DesignScreen
 import com.example.githubwidget.ui.design.WidgetCatalog
@@ -174,53 +175,12 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
 
     val info = autoInfo
     if (!showOnboarding && showAutoDialog && info != null) {
-        val current = installedVersion
-        AlertDialog(
-            onDismissRequest = {
+        AppUpdateDialog(
+            info = info,
+            currentVersion = installedVersion,
+            onDismiss = {
                 showAutoDialog = false
                 AppUpdate.markPrompted(context, info.latestVersion)
-            },
-            containerColor = AppTheme.colors.card,
-            shape = MaterialTheme.shapes.extraLarge,
-            title = {
-                Text(
-                    "Update available",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AppTheme.colors.textPrimary,
-                )
-            },
-            text = {
-                Text(
-                    "Version ${info.latestVersion} is out" +
-                        (if (current != null) " (you have $current)" else "") +
-                        ". Download the complete new app APK. Install it over this version to keep your profile and settings.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.textSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showAutoDialog = false
-                    AppUpdate.markPrompted(context, info.latestVersion)
-                    try {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    } catch (_: ActivityNotFoundException) {
-                        // No browser installed; nothing sensible to do.
-                    }
-                }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Download full app", style = MaterialTheme.typography.labelLarge)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAutoDialog = false
-                    AppUpdate.markPrompted(context, info.latestVersion)
-                }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Later", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
-                }
             },
         )
     }

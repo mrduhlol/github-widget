@@ -1,9 +1,12 @@
 package com.example.githubwidget.data
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URL
@@ -65,7 +68,7 @@ object AppUpdate {
     private const val PREFS = "app_update_prefs"
     private const val KEY_LAST_CHECK = "last_check_at"
     private const val KEY_PROMPTED = "prompted_version"
-    private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+    private const val CHECK_INTERVAL_MS = 5 * 60 * 1000L
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -84,6 +87,75 @@ object AppUpdate {
 
     fun markPrompted(context: Context, version: String) {
         prefs(context).edit().putString(KEY_PROMPTED, version).apply()
+    }
+
+    /** Downloads the release APK into cacheDir/updates and launches Android's package installer. */
+    suspend fun downloadAndInstall(
+        context: Context,
+        info: AppUpdateInfo,
+        onProgress: (Float?) -> Unit = {},
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            // Clean up older cached APKs so cache doesn't grow.
+            dir.listFiles()?.forEach { it.delete() }
+            val safeName = info.latestVersion.replace(Regex("[^0-9A-Za-z._-]"), "_")
+            val target = File(dir, "gh-widgets-$safeName.apk")
+
+            var url = info.downloadUrl
+            var conn: HttpURLConnection? = null
+            try {
+                // Follow up to 5 redirects (GitHub Releases redirects to objects.githubusercontent.com).
+                repeat(5) {
+                    val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "gh-widgets-android/3")
+                    }
+                    val code = c.responseCode
+                    if (code in 300..399) {
+                        val location = c.getHeaderField("Location")
+                        c.disconnect()
+                        check(!location.isNullOrBlank()) { "Redirect missing Location header" }
+                        url = URL(URL(url), location).toString()
+                    } else {
+                        conn = c
+                        return@repeat
+                    }
+                }
+                val active = checkNotNull(conn) { "Too many redirects" }
+                if (active.responseCode !in 200..299) throw FetchError.Server(active.responseCode)
+                val total = active.contentLengthLong
+                var downloaded = 0L
+                onProgress(if (total > 0L) 0f else null)
+                active.inputStream.use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (total > 0L) {
+                                onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            }
+                        }
+                    }
+                }
+            } finally {
+                conn?.disconnect()
+            }
+
+            withContext(Dispatchers.Main) {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(intent)
+            }
+        }
     }
 
     /** Prefers a direct .apk asset from GitHub; falls back to the release page. */
