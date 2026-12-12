@@ -38,6 +38,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 enum class ShareTemplate(val label: String) {
+    VINYL("Vinyl"),
+    LETTERPRESS("Letterpress"),
+    PULSE("Pulse"),
     STORY_RIBBON("Story Ribbon"),
     EDITORIAL_DARK("Editorial"),
     NOTHING_OS("Nothing OS"),
@@ -73,11 +76,24 @@ enum class TwinkleSpeed(val label: String, val cycles: Float) {
     FAST("Fast", 4f),
 }
 
+enum class ShareBgPreset(val label: String, val top: Int?, val bottom: Int?, val light: Boolean = false) {
+    AUTO("Auto", null, null),
+    OBSIDIAN("Obsidian", 0xFF090B10.toInt(), 0xFF151C2C.toInt()),
+    EMERALD("Emerald", 0xFF061611.toInt(), 0xFF0E2C22.toInt()),
+    VIOLET("Violet", 0xFF120A24.toInt(), 0xFF241240.toInt()),
+    OCEAN("Ocean", 0xFF071426.toInt(), 0xFF0F2A4A.toInt()),
+    CRIMSON("Crimson", 0xFF1D0A11.toInt(), 0xFF361220.toInt()),
+    AMOLED("AMOLED", 0xFF000000.toInt(), 0xFF000000.toInt()),
+    LIGHT("Light", 0xFFF7F8FA.toInt(), 0xFFE6EBF2.toInt(), light = true),
+}
+
 data class ShareConfig(
     val template: ShareTemplate = ShareTemplate.EDITORIAL_DARK,
     val format: ShareFormat = ShareFormat.POST,
     val headline: ShareHeadline = ShareHeadline.TOTAL,
     val exportType: ExportType = ExportType.PNG,
+    val bgPreset: ShareBgPreset = ShareBgPreset.AUTO,
+    val dotPaletteId: String? = null,
     val numberFont: NumberFont? = null,
     val cellShape: CellShape? = null,
     val twinkleSpeed: TwinkleSpeed = TwinkleSpeed.MEDIUM,
@@ -86,7 +102,48 @@ data class ShareConfig(
     val showPeakCallout: Boolean = true,
     val showStatsStrip: Boolean = true,
     val showBranding: Boolean = true,
-)
+) {
+    fun save(context: Context) {
+        context.getSharedPreferences("share_studio_prefs", Context.MODE_PRIVATE).edit()
+            .putString("template", template.name)
+            .putString("format", format.name)
+            .putString("headline", headline.name)
+            .putString("exportType", exportType.name)
+            .putString("bgPreset", bgPreset.name)
+            .putString("dotPaletteId", dotPaletteId)
+            .putString("numberFont", numberFont?.name)
+            .putString("cellShape", cellShape?.name)
+            .putString("twinkleSpeed", twinkleSpeed.name)
+            .putBoolean("showProfile", showProfile)
+            .putBoolean("showArchetype", showArchetype)
+            .putBoolean("showPeakCallout", showPeakCallout)
+            .putBoolean("showStatsStrip", showStatsStrip)
+            .putBoolean("showBranding", showBranding)
+            .apply()
+    }
+
+    companion object {
+        fun load(context: Context, fallbackFont: NumberFont, fallbackShape: CellShape): ShareConfig {
+            val p = context.getSharedPreferences("share_studio_prefs", Context.MODE_PRIVATE)
+            return ShareConfig(
+                template = ShareTemplate.entries.firstOrNull { it.name == p.getString("template", null) } ?: ShareTemplate.EDITORIAL_DARK,
+                format = ShareFormat.entries.firstOrNull { it.name == p.getString("format", null) } ?: ShareFormat.POST,
+                headline = ShareHeadline.entries.firstOrNull { it.name == p.getString("headline", null) } ?: ShareHeadline.TOTAL,
+                exportType = ExportType.entries.firstOrNull { it.name == p.getString("exportType", null) } ?: ExportType.PNG,
+                bgPreset = ShareBgPreset.entries.firstOrNull { it.name == p.getString("bgPreset", null) } ?: ShareBgPreset.AUTO,
+                dotPaletteId = p.getString("dotPaletteId", null),
+                numberFont = NumberFont.entries.firstOrNull { it.name == p.getString("numberFont", null) } ?: fallbackFont,
+                cellShape = CellShape.entries.firstOrNull { it.name == p.getString("cellShape", null) } ?: fallbackShape,
+                twinkleSpeed = TwinkleSpeed.entries.firstOrNull { it.name == p.getString("twinkleSpeed", null) } ?: TwinkleSpeed.MEDIUM,
+                showProfile = p.getBoolean("showProfile", true),
+                showArchetype = p.getBoolean("showArchetype", true),
+                showPeakCallout = p.getBoolean("showPeakCallout", true),
+                showStatsStrip = p.getBoolean("showStatsStrip", true),
+                showBranding = p.getBoolean("showBranding", true),
+            )
+        }
+    }
+}
 
 /** Builds the "Share your year" poster and hands it to the Android share sheet. */
 internal object ShareImage {
@@ -232,11 +289,17 @@ internal object ShareImage {
             c.scale(targetWidth / w.toFloat(), targetHeight / h.toFloat())
         }
         val p = progress.coerceIn(0f, 1f)
-        val theme = resolveTheme(context, design, config.template, config.cellShape)
+        val theme = resolveTheme(context, design, config.template, config.cellShape, config.bgPreset, config.dotPaletteId)
         val stats = Stats.from(data.contributions)
         val numbers = NumberFormat.getIntegerInstance()
         val chosenFont = config.numberFont ?: if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
         val bold = { weight: Int -> NumberFont.typeface(context, chosenFont, weight) }
+
+        if (config.template == ShareTemplate.VINYL || config.template == ShareTemplate.LETTERPRESS || config.template == ShareTemplate.PULSE) {
+            drawPoster(c, data, avatar, design, config, theme, stats, numbers, bold, p)
+            c.restoreToCount(save)
+            return
+        }
 
         if (config.template == ShareTemplate.STORY_RIBBON) {
             drawStoryRibbon(c, w, h, data, avatar, stats, numbers, bold, theme, config, p)
@@ -244,15 +307,29 @@ internal object ShareImage {
             return
         }
 
-        // 1. Background + restrained accent halo
+        // 1. Background + subtle drifting ambient aurora when animating
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, h.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         })
-        if (config.template != ShareTemplate.NOTHING_OS && config.template != ShareTemplate.LINEAR_AMOLED) {
+        val angle = if (p < 0.999f) p * Math.PI * 2.0 else 0.0
+        val orbX = w * (0.76f + 0.14f * kotlin.math.cos(angle).toFloat())
+        val orbY = h * (0.40f + 0.12f * kotlin.math.sin(angle).toFloat())
+        if (config.template != ShareTemplate.NOTHING_OS && config.template != ShareTemplate.LINEAR_AMOLED || config.bgPreset != ShareBgPreset.AUTO) {
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
-                    w * 0.78f, h * 0.42f, maxOf(w, h) * 0.62f,
-                    ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 42 else 30),
+                    orbX, orbY, maxOf(w, h) * 0.62f,
+                    ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 50 else 34),
+                    0x00000000, Shader.TileMode.CLAMP,
+                )
+            })
+        }
+        if (p < 0.999f) {
+            val orb2X = w * (0.24f - 0.12f * kotlin.math.sin(angle).toFloat())
+            val orb2Y = h * (0.72f + 0.10f * kotlin.math.cos(angle).toFloat())
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    orb2X, orb2Y, maxOf(w, h) * 0.48f,
+                    ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 34 else 22),
                     0x00000000, Shader.TileMode.CLAMP,
                 )
             })
@@ -307,15 +384,15 @@ internal object ShareImage {
             ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
             ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
         }
-        val heroSize = if (isWide) 136f else if (isStory) 196f else 176f
+        val heroSize = if (isWide) 136f else if (isSquare) 134f else if (isStory) 196f else 176f
         val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
         cursorY += heroSize * 0.84f
         c.drawText(heroNum, pad - 4f, cursorY, heroPaint)
 
-        val subPaint = text(if (isWide) 34f else 42f, theme.textSecondary)
-        if (isWide) {
+        val subPaint = text(if (isWide || isSquare) 32f else 42f, theme.textSecondary)
+        if (isWide || isSquare) {
             val heroW = heroPaint.measureText(heroNum)
-            c.drawText(heroLabel, pad + heroW + 24f, cursorY - 12f, subPaint)
+            c.drawText(heroLabel, pad + heroW + 22f, cursorY - 10f, subPaint)
         } else {
             cursorY += 56f
             c.drawText(heroLabel, pad, cursorY, subPaint)
@@ -352,7 +429,7 @@ internal object ShareImage {
         }
 
         // 4. Full-bleed Heatmap (optional glass/bento tile)
-        val graphH = if (isWide) 220f else if (isStory) 340f else 260f
+        val graphH = if (isWide) 220f else if (isSquare) 216f else if (isStory) 340f else 260f
         val graphRect = RectF(pad, cursorY, w - pad, cursorY + graphH)
         if (theme.useBentoTile || theme.useGlassRim) {
             drawStyledTile(c, graphRect, 32f, theme)
@@ -449,6 +526,121 @@ internal object ShareImage {
 
         c.restoreToCount(save)
     }
+
+    private fun drawPoster(
+        c: Canvas, data: UserData, avatar: Bitmap?, design: WidgetDesign, config: ShareConfig,
+        theme: PosterTheme, stats: Stats, numbers: NumberFormat, bold: (Int) -> Typeface, p: Float,
+    ) {
+        val w = config.format.width.toFloat()
+        val h = config.format.height.toFloat()
+        val wide = config.format == ShareFormat.WIDE
+        val print = config.template == ShareTemplate.LETTERPRESS
+        val vinyl = config.template == ShareTemplate.VINYL
+        val pad = 68f
+        val ink = theme.textPrimary
+        val muted = theme.textSecondary
+        val accent = theme.accent
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+        c.drawRect(0f, 0f, w, h, Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
+        })
+        val center = h * 0.32f
+        val radius = minOf(h * 0.185f, w * 0.205f)
+        val cx = w - pad - radius
+        val phase = p * Math.PI * 2
+        if (vinyl) {
+            brush.shader = android.graphics.SweepGradient(cx, center,
+                intArrayOf(ink, accent, ink, accent, ink), null)
+            c.save()
+            c.rotate(180f * p, cx, center)
+            c.drawCircle(cx, center, radius, brush)
+            brush.shader = null
+            brush.color = theme.bgTop
+            for (i in 14..39) c.drawCircle(cx, center, radius * i / 40, brush.apply {
+                style = Paint.Style.STROKE
+                strokeWidth = radius / 65
+            })
+            brush.style = Paint.Style.FILL
+            brush.color = accent
+            c.drawCircle(cx, center, radius * .34f, brush)
+            brush.color = theme.bgTop
+            c.drawCircle(cx, center, radius * .055f, brush)
+            c.restore()
+        } else if (print) {
+            c.save()
+            c.rotate(12f * p, cx, center)
+            repeat(30) {
+                c.drawRect(cx - radius * .035f, center - radius, cx + radius * .035f, center, brush)
+                c.rotate(12f, cx, center)
+            }
+            c.restore()
+            c.drawCircle(cx, center, radius * .46f, brush)
+        } else {
+            // Each bar represents up to seven days, with square-root scaling for outliers.
+            val weeks = data.contributions.days.takeLast(371).chunked(7).map { week -> week.sumOf { it.count } }
+            val peak = (weeks.maxOrNull() ?: 0).coerceAtLeast(1)
+            val step = radius * 2 / weeks.size.coerceAtLeast(1)
+            brush.strokeCap = Paint.Cap.ROUND
+            brush.strokeWidth = step * .62f
+            weeks.forEachIndexed { i, count ->
+                val x = cx - radius + step * (i + .5f)
+                val length = radius * kotlin.math.sqrt(count.toFloat() / peak)
+                brush.color = ColorUtils.blendARGB(accent, ink, (.25 + .25 * kotlin.math.sin(phase + i * .21)).toFloat())
+                c.drawLine(x, center - length, x, center + length + 1f, brush)
+            }
+        }
+
+        val caption = text(24f, muted, mono = true)
+        val login = data.profile?.login ?: data.contributions.username
+        if (config.showProfile) {
+            drawAvatar(c, avatar, data.profile?.displayName ?: login, pad, 40f, 70f, accent, ink)
+            c.drawText(ellipsize("@$login", caption, w - 540f), pad + 90f, 84f, caption)
+        }
+        val title = "GITHUB  /  LAST 12 MONTHS"
+        c.drawText(title, w - pad - caption.measureText(title), 84f, caption)
+        val (value, label) = when (config.headline) {
+            ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
+            ShareHeadline.STREAK -> numbers.format(stats.longestStreak) to "longest streak (days)"
+            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+        }
+        val available = cx - radius - pad - 32f
+        val face = if (print && config.numberFont == null) Typeface.create("serif", Typeface.BOLD) else bold(800)
+        val hero = numberPaint(minOf(h * .185f, 242f), ink, face).apply {
+            letterSpacing = -.04f
+            textSize *= minOf(1f, available / measureText(value))
+        }
+        val baseline = center + hero.textSize * .16f
+        c.drawText(value, pad, baseline, hero)
+        val sub = text(40f, ink, bold = true)
+        c.drawText(label, pad, baseline + hero.textSize * .2f + 43f, sub)
+        val graphTop = h * (if (wide) .51f else .54f)
+        val graph = RectF(pad, graphTop, w - pad, graphTop + minOf(210f, h * .184f))
+        GraphPainter.draw(c, graph, data.contributions.days, GraphPainter.Spec(
+            levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
+            weekStartsMonday = design.weekStartsMonday, weeks = 53, maxCellPx = 42f,
+            monthLabelPaint = text(22f, muted), monthLabelHeightPx = 36f,
+        ))
+        if (config.twinkleSpeed != TwinkleSpeed.OFF && p < .999f) {
+            drawTwinkleOverlay(c, graph, data.contributions.days, theme, p, config.twinkleSpeed.cycles)
+        }
+        if (config.showPeakCallout) stats.bestDay?.let { day ->
+            val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
+            c.drawText("Peak day  /  $date  ·  ${numbers.format(day.count)}", pad, graph.bottom + 36f, caption)
+        }
+        if (config.showStatsStrip) {
+            val row = h * (if (wide) .81f else .82f)
+            c.drawLine(pad, row - 24f, w - pad, row - 24f, Paint().apply { color = muted; strokeWidth = 2f })
+            val metrics = listOf("Contributions" to stats.total, "Active days" to stats.activeDays, "Best streak (days)" to stats.longestStreak)
+            metrics.forEachIndexed { i, (key, count) ->
+                val x = pad + i * (w - pad * 2) / 3
+                c.drawText(key, x, row + 12f, text(25f, muted))
+                c.drawText(numbers.format(count), x, row + minOf(84f, h * .076f), numberPaint(minOf(60f, h * .054f), ink, bold(700)))
+            }
+        }
+        if (config.showArchetype) c.drawText(archetype(stats).badge, pad, h - 36f, text(25f, accent, bold = true, mono = true))
+        if (config.showBranding) c.drawText("GH Widgets", w - pad - caption.measureText("GH Widgets"), h - 36f, caption)
+    }
+
 
     private fun drawStoryRibbon(
         c: Canvas,
@@ -622,15 +814,41 @@ internal object ShareImage {
         design: WidgetDesign,
         template: ShareTemplate,
         cellShapeOverride: CellShape?,
+        bgPreset: ShareBgPreset = ShareBgPreset.AUTO,
+        dotPaletteId: String? = null,
     ): PosterTheme {
-        val isLight = template == ShareTemplate.CLEAN_LIGHT
-        val palette = Palettes.colors(
-            context,
-            design.copy(background = if (isLight) Background.LIGHT else Background.DARK, opacity = 100),
-            dark = !isLight,
+        val isLight = if (bgPreset != ShareBgPreset.AUTO) bgPreset.light else (template == ShareTemplate.CLEAN_LIGHT || template == ShareTemplate.LETTERPRESS)
+        val effectiveDesign = design.copy(
+            paletteId = dotPaletteId ?: design.paletteId,
+            background = if (isLight) Background.LIGHT else Background.DARK,
+            opacity = 100,
         )
+        val palette = Palettes.colors(context, effectiveDesign, dark = !isLight)
         val cellR = cellShapeOverride?.radiusFraction
-        return when (template) {
+        val base = when (template) {
+            ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE -> {
+                val paper = template == ShareTemplate.LETTERPRESS
+                val bg = when (template) {
+                    ShareTemplate.VINYL -> 0xFF2B0C20.toInt()
+                    ShareTemplate.PULSE -> 0xFF081811.toInt()
+                    else -> 0xFFFFF0D6.toInt()
+                }
+                val ink = if (paper) 0xFF291C15.toInt() else 0xFFFFF6EB.toInt()
+                val muted = if (paper) 0xFF694F3B.toInt() else 0xFFC9C5BB.toInt()
+                val accent = when {
+                    dotPaletteId != null -> palette.accent
+                    isLight -> 0xFFBF3515.toInt()
+                    template == ShareTemplate.PULSE -> 0xFFBEFF47.toInt()
+                    paper -> 0xFFFF865D.toInt()
+                    else -> 0xFFFF659A.toInt()
+                }
+                val stops = floatArrayOf(.12f, .38f, .58f, .78f, 1f)
+                val levels = if (dotPaletteId != null) palette.levels else IntArray(stops.size) { i ->
+                    ColorUtils.blendARGB(bgPreset.top ?: bg, accent, stops[i])
+                }
+                PosterTheme(bg, bg, bg, muted, ink, muted, accent, levels, !isLight,
+                    cellR ?: if (template == ShareTemplate.VINYL) .5f else .08f)
+            }
             ShareTemplate.STORY_RIBBON, ShareTemplate.EDITORIAL_DARK -> PosterTheme(
                 bgTop = 0xFF0B0D14.toInt(),
                 bgBottom = 0xFF121622.toInt(),
@@ -650,8 +868,8 @@ internal object ShareImage {
                 tileBorder = 0xFF2E2E2E.toInt(),
                 textPrimary = 0xFFF5F5F5.toInt(),
                 textSecondary = 0xFFA0A0A0.toInt(),
-                accent = 0xFFD71921.toInt(),
-                levels = intArrayOf(0xFF242424.toInt(), 0xFF5A5A5A.toInt(), 0xFF8C8C8C.toInt(), 0xFFC0C0C0.toInt(), 0xFFF5F5F5.toInt()),
+                accent = if (dotPaletteId != null) palette.accent else 0xFFD71921.toInt(),
+                levels = if (dotPaletteId != null) palette.levels else intArrayOf(0xFF242424.toInt(), 0xFF5A5A5A.toInt(), 0xFF8C8C8C.toInt(), 0xFFC0C0C0.toInt(), 0xFFF5F5F5.toInt()),
                 isDark = true,
                 cellRadiusFraction = cellR ?: 0.5f,
                 useDotMatrixNumbers = true,
@@ -664,8 +882,8 @@ internal object ShareImage {
                 tileBorder = 0x33FFFFFF,
                 textPrimary = 0xFFF4F5F4.toInt(),
                 textSecondary = 0xFFA4ADA7.toInt(),
-                accent = 0xFF2ECC71.toInt(),
-                levels = intArrayOf(0xFF151C18.toInt(), 0xFF123923.toInt(), 0xFF17613A.toInt(), 0xFF209351.toInt(), 0xFF2ECC71.toInt()),
+                accent = if (dotPaletteId != null) palette.accent else 0xFF2ECC71.toInt(),
+                levels = if (dotPaletteId != null) palette.levels else intArrayOf(0xFF151C18.toInt(), 0xFF123923.toInt(), 0xFF17613A.toInt(), 0xFF209351.toInt(), 0xFF2ECC71.toInt()),
                 isDark = true,
                 cellRadiusFraction = cellR ?: 0.22f,
             )
@@ -708,6 +926,18 @@ internal object ShareImage {
                 cellRadiusFraction = cellR ?: design.cellShape.radiusFraction,
                 useBentoTile = true,
             )
+        }
+        return if (bgPreset.top != null && bgPreset.bottom != null) {
+            base.copy(
+                bgTop = bgPreset.top,
+                bgBottom = bgPreset.bottom,
+                isDark = !bgPreset.light,
+                textPrimary = if (bgPreset.light) 0xFF141A24.toInt() else 0xFFF6F7FB.toInt(),
+                textSecondary = if (bgPreset.light) 0xFF566275.toInt() else 0xFF9AA3B8.toInt(),
+                tileBorder = if (bgPreset.light) 0xFFD9DFE8.toInt() else 0x33FFFFFF,
+            )
+        } else {
+            base
         }
     }
 
