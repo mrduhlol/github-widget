@@ -120,7 +120,10 @@ internal object FocusWidgetPainter {
                  color: Int = colors.textPrimary, numeric: Boolean = false, center: Boolean = false) {
             if (width <= 0 || y > r.bottom) return
             val p = paint(size, color, numeric)
-            if (numeric) while (p.measureText(value) > width && p.textSize > dp(14f)) p.textSize -= dp(1f)
+            if (numeric) {
+                val measured = p.measureText(value)
+                if (measured > width) p.textSize = (p.textSize * width / measured).coerceAtLeast(dp(7f))
+            }
             val shown = WidgetRenderer.ellipsize(value, p, width)
             val actualX = if (center) x + (width - p.measureText(shown)) / 2 else x
             c.drawText(shown, actualX, y, p)
@@ -143,14 +146,40 @@ internal object FocusWidgetPainter {
             val targetLabel = nf.format(target)
             val wide = r.width() >= dp(210f) && r.width() >= r.height() * 1.35f
             val header = r.top + dp(12f)
-            ProfileIcons.draw(c, "https://github.com", r.left + dp(6f), header - dp(4f), dp(12f), colors.accent)
-            line("Weekly goal", r.left + dp(17f), header, r.width() - dp(35f))
-            if (r.width() >= dp(210f)) {
-                val format = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-                val sunday = monday.plusDays(6)
-                val end = if (monday.month == sunday.month) nf.format(sunday.dayOfMonth) else format.format(sunday)
-                val dateLabel = if (weeklyGoalPreviewDate != null) "Example week" else "${format.format(monday)}–$end"
-                goalEnd(dateLabel, r.right, header, colors.textSecondary)
+            val badge = if (total >= target) "GOAL MET" else percent
+            val badgePaint = paint(9f, colors.textPrimary, numeric = true)
+            val badgeWidth = badgePaint.measureText(badge) + dp(14f)
+            val badgeLeft = r.right - badgeWidth
+            if (badgeLeft > r.left) {
+                chip(RectF(badgeLeft, r.top, r.right, r.top + dp(17f)), 9f, accented = true)
+                c.drawText(badge, badgeLeft + dp(7f), header, badgePaint)
+            }
+            val title = paint(10f, colors.textSecondary, numeric = true)
+            val titleText = "WEEKLY GOAL"
+            val tracking = dp(1.1f)
+            val trackedWidth = titleText.sumOf { title.measureText(it.toString()).toDouble() }.toFloat() +
+                tracking * (titleText.length - 1)
+            val titleWidth = badgeLeft - r.left - dp(5f)
+            if (titleWidth > 0f) {
+                if (trackedWidth <= titleWidth) {
+                    var x = r.left
+                    for (character in titleText) {
+                        val glyph = character.toString()
+                        c.drawText(glyph, x, header, title)
+                        x += title.measureText(glyph) + tracking
+                    }
+                } else {
+                    c.drawText(WidgetRenderer.ellipsize(titleText, title, titleWidth), r.left, header, title)
+                }
+            }
+            val format = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+            val sunday = monday.plusDays(6)
+            val end = if (monday.month == sunday.month) nf.format(sunday.dayOfMonth) else format.format(sunday)
+            val dateLabel = if (weeklyGoalPreviewDate != null) "Example week" else "${format.format(monday)}–$end"
+            val datePaint = paint(10f, colors.textSecondary)
+            val dateLeft = badgeLeft - dp(9f) - datePaint.measureText(dateLabel)
+            if (r.width() >= dp(210f) && dateLeft >= r.left + trackedWidth + dp(8f)) {
+                c.drawText(dateLabel, dateLeft, header, datePaint)
             }
             if (r.height() < dp(62f)) {
                 goalReading(RectF(r.left, header + dp(2f), r.right, r.bottom), count, targetLabel)
@@ -170,8 +199,8 @@ internal object FocusWidgetPainter {
                 goalReading(reading, count, targetLabel)
             }
             when (d.layout) {
-                WidgetLayout.WEEKLY_GOAL_METER -> goalMeter(body, count, targetLabel, progress, percent, wide)
-                WidgetLayout.WEEKLY_GOAL_WEEK -> goalWeek(visual, days)
+                WidgetLayout.WEEKLY_GOAL_METER -> goalMeter(body, count, targetLabel, progress, wide)
+                WidgetLayout.WEEKLY_GOAL_WEEK -> goalWeek(visual, days, target)
                 WidgetLayout.WEEKLY_GOAL_ASCENT -> goalAscent(visual, progress)
                 else -> goalArc(visual, progress, if (wide) percent else count,
                     if (wide) "of goal" else "of $targetLabel")
@@ -181,14 +210,15 @@ internal object FocusWidgetPainter {
             line(status, r.left, r.bottom - dp(2f), r.width() * .56f, 10f,
                 if (total >= target) colors.textPrimary else colors.textSecondary)
             if (r.width() >= dp(106f)) {
-                goalEnd(when (remaining) { 0 -> "Ends today"; 1 -> "1 day left"; else -> "$remaining days left" },
-                    r.right, r.bottom - dp(2f), colors.textSecondary)
+                val caption = when (remaining) { 0 -> "Ends today"; 1 -> "1 day left"; else -> "$remaining days left" }
+                goalEnd(caption, r.right, r.bottom - dp(2f), colors.textSecondary, r.width() * .44f)
             }
         }
 
-        private fun goalEnd(value: String, right: Float, baseline: Float, color: Int) {
+        private fun goalEnd(value: String, right: Float, baseline: Float, color: Int, width: Float) {
             val p = paint(10f, color)
-            c.drawText(value, right - p.measureText(value), baseline, p)
+            val shown = WidgetRenderer.ellipsize(value, p, width)
+            c.drawText(shown, right - p.measureText(shown), baseline, p)
         }
 
         private fun goalReading(area: RectF, count: String, target: String) {
@@ -211,6 +241,24 @@ internal object FocusWidgetPainter {
             if (label) line("Contributions", area.left, baseline + dp(14f), area.width(), 10f, colors.textSecondary, center = true)
         }
 
+        private fun tint(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
+
+        private fun gradient(top: Float, bottom: Float, start: Int, end: Int) =
+            LinearGradient(0f, top, 0f, bottom, start, end, Shader.TileMode.CLAMP)
+
+        private fun chip(rect: RectF, radius: Float, accented: Boolean = false) {
+            if (rect.width() <= 0f || rect.height() <= 0f) return
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = tint(if (accented) colors.accent else colors.textPrimary, if (accented) 30 else 15)
+            }
+            c.drawRoundRect(rect, dp(radius), dp(radius), p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = dp(.75f)
+            p.color = tint(if (accented) colors.accent else colors.textSecondary, if (accented) 115 else 65)
+            val outline = RectF(rect).apply { inset(p.strokeWidth / 2, p.strokeWidth / 2) }
+            c.drawRoundRect(outline, dp(radius), dp(radius), p)
+        }
+
         private fun goalArc(area: RectF, progress: Float, amount: String, label: String) {
             val diameter = min(area.width(), area.height()) - dp(14f)
             if (diameter <= dp(8f)) return
@@ -221,18 +269,38 @@ internal object FocusWidgetPainter {
                 strokeCap = Paint.Cap.ROUND
                 color = colors.levels[0]
             }
-            p.strokeWidth = dp(5f)
+            val stroke = min(dp(8f), diameter * .14f)
+            p.strokeWidth = stroke
             c.drawArc(ring, 135f, 270f, false, p)
             if (progress > 0f) {
-                p.color = colors.accent
-                c.drawArc(ring, 135f, 270f * progress, false, p)
+                val sweep = 270f * progress
+                p.color = tint(colors.accent, 39)
+                p.strokeWidth = stroke + dp(6f)
+                c.drawArc(ring, 135f, sweep, false, p)
+                p.strokeWidth = stroke
+                p.color = Color.WHITE
+                p.shader = gradient(ring.top, ring.bottom, colors.accent, tint(colors.accent, 155))
+                c.drawArc(ring, 135f, sweep, false, p)
+                p.shader = null
+                p.style = Paint.Style.FILL
+                p.color = colors.textPrimary
+                val angle = Math.toRadians((135f + sweep).toDouble())
+                c.drawCircle(
+                    ring.centerX() + diameter / 2 * kotlin.math.cos(angle).toFloat(),
+                    ring.centerY() + diameter / 2 * kotlin.math.sin(angle).toFloat(),
+                    stroke * .28f, p
+                )
             }
-            val size = (diameter / s * .29f).coerceIn(10f, 28f)
-            line(amount, ring.left + dp(4f), ring.centerY() + dp(4f), ring.width() - dp(8f), size, colors.textPrimary, true, true)
-            if (diameter >= dp(44f)) line(label, ring.left, ring.centerY() + dp(17f), ring.width(), 10f, colors.textSecondary, center = true)
+            val size = (diameter / s * .28f).coerceIn(8f, 32f)
+            val hasLabel = diameter >= dp(49f)
+            val inset = stroke + dp(1f)
+            line(amount, ring.left + inset, ring.centerY() + dp(if (hasLabel) 2f else size * .34f),
+                ring.width() - 2 * inset, size, colors.textPrimary, true, true)
+            if (hasLabel) line(label, ring.left + inset, ring.centerY() + dp(15f),
+                ring.width() - 2 * inset, 9f, colors.textSecondary, center = true)
         }
 
-        private fun goalMeter(area: RectF, count: String, target: String, progress: Float, percent: String, wide: Boolean) {
+        private fun goalMeter(area: RectF, count: String, target: String, progress: Float, wide: Boolean) {
             val caption = area.height() >= dp(50f)
             val bottom = area.bottom - dp(if (caption) 13f else 2f)
             val barHeight = min(dp(15f), area.height() * .22f)
@@ -243,35 +311,39 @@ internal object FocusWidgetPainter {
             val width = (area.width() - gap * (blocks - 1)) / blocks
             if (width <= 0f) return
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val radius = min(width, barHeight) / 2f
+            val track = gradient(barTop, bottom, colors.border, colors.levels[0])
+            val lit = gradient(barTop, bottom, colors.accent, tint(colors.accent, 175))
             repeat(blocks) { index ->
                 val left = area.left + index * (width + gap)
                 val right = left + width
-                p.color = colors.levels[0]
-                c.drawRoundRect(left, barTop, right, bottom, dp(2f), dp(2f), p)
+                p.shader = track
+                c.drawRoundRect(left, barTop, right, bottom, radius, radius, p)
                 val fill = (progress * blocks - index).coerceIn(0f, 1f)
                 if (fill > 0f) {
                     val clip = c.save()
                     c.clipRect(left, barTop, left + width * fill, bottom)
-                    p.color = colors.accent
-                    c.drawRoundRect(left, barTop, right, bottom, dp(2f), dp(2f), p)
+                    p.shader = lit
+                    c.drawRoundRect(left, barTop, right, bottom, radius, radius, p)
                     c.restoreToCount(clip)
                 }
             }
             if (caption) {
                 line("0", area.left, area.bottom, area.width() / 4, 10f, colors.textSecondary)
-                line("$percent of goal", area.left, area.bottom, area.width(), 10f, colors.textSecondary, center = true)
-                goalEnd(target, area.right, area.bottom, colors.textSecondary)
+                goalEnd(target, area.right, area.bottom, colors.textSecondary, area.width() * .5f)
             }
         }
 
-        private fun goalWeek(area: RectF, days: List<Int>) {
+        private fun goalWeek(area: RectF, days: List<Int>, target: Int) {
             val column = area.width() / 7
             val captionSize = if (column >= dp(22f)) 10f else 8f
-            val barTop = area.top + dp(13f)
-            val barBottom = area.bottom - dp(13f)
+            val showCounts = area.height() >= dp(40f)
+            val barTop = area.top + dp(if (showCounts) 13f else 1f)
+            val barBottom = area.bottom - dp(11f)
             val barHeight = barBottom - barTop
             if (barHeight < dp(5f)) return
-            val peak = (days.maxOrNull() ?: 0).coerceAtLeast(1)
+            val dailyTarget = target / 7f
+            val peak = maxOf((days.maxOrNull() ?: 0).toFloat(), dailyTarget * 1.15f, 1f)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
             repeat(7) { index ->
                 val x = area.left + index * column
@@ -279,65 +351,104 @@ internal object FocusWidgetPainter {
                 val center = x + column / 2
                 val count = days.getOrNull(index)
                 val textColor = if (index == days.lastIndex) colors.accent else colors.textSecondary
-                line(count?.let(nf::format) ?: "–", x, barTop - dp(3f), column, captionSize, textColor, center = true)
+                if (showCounts) {
+                    line(count?.let(nf::format) ?: "–", x, barTop - dp(3f),
+                        column, captionSize, textColor, center = true)
+                }
+                val radius = half
+                p.shader = null
                 p.color = colors.levels[0]
-                c.drawRoundRect(center - half, barTop, center + half, barBottom, dp(2f), dp(2f), p)
+                c.drawRoundRect(center - half, barTop, center + half, barBottom, radius, radius, p)
                 if (count != null && count > 0) {
-                    p.color = colors.accent
-                    c.drawRoundRect(center - half, barBottom - barHeight * count / peak, center + half,
-                        barBottom, dp(2f), dp(2f), p)
+                    val top = barBottom - (barHeight * count / peak).coerceAtLeast(dp(1f))
+                    val isToday = index == days.lastIndex
+                    p.shader = gradient(top, barBottom,
+                        tint(colors.accent, if (isToday) 255 else 170),
+                        tint(colors.accent, if (isToday) 160 else 95))
+                    c.drawRoundRect(center - half, top, center + half, barBottom, radius, radius, p)
+                }
+                if (index == days.lastIndex) {
+                    p.shader = null
+                    p.color = tint(colors.accent, 155)
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = dp(.75f)
+                    c.drawRoundRect(center - half, barTop, center + half, barBottom, radius, radius, p)
+                    p.style = Paint.Style.FILL
                 }
                 val day = DayOfWeek.of(index + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
                 val label = if (column >= dp(22f)) day else day.take(2)
                 line(label, x, area.bottom - dp(1f), column, captionSize, textColor, center = true)
             }
+            val guide = barBottom - barHeight * dailyTarget / peak
+            p.shader = null
+            p.color = tint(colors.textSecondary, 140)
+            p.strokeWidth = dp(.8f)
+            p.pathEffect = DashPathEffect(floatArrayOf(dp(3f), dp(3f)), 0f)
+            c.drawLine(area.left, guide, area.right, guide, p)
         }
 
         private fun goalAscent(area: RectF, progress: Float) {
-            val left = area.left + dp(3f)
-            val right = area.right - dp(14f)
-            val bottom = area.bottom - dp(4f)
-            val top = area.top + dp(12f)
+            val left = area.left + dp(5f)
+            val right = area.right - dp(5f)
+            val bottom = area.bottom - dp(5f)
+            val top = area.top + dp(5f)
             if (right <= left || bottom <= top) return
             val stepWidth = (right - left) / 4
             val stepHeight = (bottom - top) / 4
-            val route = Path().apply {
+            fun climb(position: Float): Path = Path().apply {
                 moveTo(left, bottom)
                 repeat(4) { step ->
-                    val x = left + stepWidth * step
-                    val y = bottom - stepHeight * step
-                    lineTo(x + stepWidth * .4f, y)
-                    lineTo(x + stepWidth, y - stepHeight)
+                    val fraction = (position - step).coerceIn(0f, 1f)
+                    if (fraction > 0f) {
+                        val x = left + stepWidth * step
+                        val y = bottom - stepHeight * step
+                        lineTo(x + stepWidth * min(fraction, .65f), y)
+                        if (fraction > .65f) {
+                            lineTo(x + stepWidth * fraction, y - stepHeight * (fraction - .65f) / .35f)
+                        }
+                    }
                 }
             }
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.levels[0]; strokeWidth = dp(1f) }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = tint(colors.textSecondary, 46)
+                strokeWidth = dp(.8f)
+            }
             for (y in listOf(bottom, (bottom + top) / 2, top)) c.drawLine(left, y, right, y, p)
             p.style = Paint.Style.STROKE
-            p.strokeWidth = dp(2.5f)
+            p.strokeWidth = dp(2f)
             p.strokeJoin = Paint.Join.ROUND
-            c.drawPath(route, p)
+            p.strokeCap = Paint.Cap.ROUND
+            p.color = colors.border
+            c.drawPath(climb(4f), p)
+
             val x = left + (right - left) * progress
             val position = progress * 4
             val step = position.toInt()
-            val slope = ((position - step - .4f) / .6f).coerceAtLeast(0f)
-            val y = bottom - stepHeight * (step + slope)
+            val rise = ((position - step - .65f) / .35f).coerceAtLeast(0f)
+            val y = bottom - stepHeight * (step + rise)
+            val route = climb(position)
+            if (progress > 0f) {
+                p.style = Paint.Style.FILL
+                p.shader = gradient(top, bottom, tint(colors.accent, 105), tint(colors.accent, 8))
+                c.drawPath(Path(route).apply { lineTo(x, bottom); close() }, p)
+                p.shader = null
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = dp(6f)
+                p.color = tint(colors.accent, 42)
+                c.drawPath(route, p)
+                p.strokeWidth = dp(2.2f)
+                p.color = colors.accent
+                c.drawPath(route, p)
+            }
+            p.style = Paint.Style.FILL
+            p.color = tint(colors.accent, 55)
+            c.drawCircle(x, y, dp(5f), p)
             p.color = colors.accent
-            val clip = c.save()
-            c.clipRect(left - dp(2f), area.top, x + dp(1f), area.bottom)
-            val fill = Path(route).apply { lineTo(right, bottom); close() }
-            p.style = Paint.Style.FILL
-            p.alpha = 52
-            c.drawPath(fill, p)
-            p.alpha = 255
-            p.style = Paint.Style.STROKE
-            c.drawPath(route, p)
-            c.restoreToCount(clip)
-            p.style = Paint.Style.FILL
-            c.drawCircle(x, y, dp(3.5f), p)
-            p.strokeWidth = dp(1.4f)
-            c.drawLine(right, top, right, area.top, p)
-            c.drawRect(right, area.top, right + dp(9f), area.top + dp(5f), p)
+            c.drawCircle(x, y, dp(3.2f), p)
+            p.color = colors.textPrimary
+            c.drawCircle(x, y, dp(1.35f), p)
         }
+
         fun profile() {
             val name = data.profile?.displayName ?: data.contributions.username
             val login = "@${data.contributions.username}"
@@ -345,11 +456,6 @@ internal object FocusWidgetPainter {
             val footerTop = if (dock.isEmpty()) r.bottom else r.bottom - dp(PROFILE_LINK_SIZE - PROFILE_FOOTER_OFFSET)
             val wide = contentWidthDp >= 220f && contentHeightDp >= 125f
             val tall = r.height() > r.width() * 1.1f && r.height() >= dp(210f)
-            val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (colors.isDark) 0xFF30363C.toInt() else colors.border
-                style = Paint.Style.STROKE
-                strokeWidth = dp(.8f)
-            }
             val metrics = profileMetrics(d, data)
 
             fun profileText(text: String, x: Float, y: Float, width: Float, size: Float,
@@ -380,12 +486,16 @@ internal object FocusWidgetPainter {
             fun stats(x: Float, top: Float, width: Float, size: Float) {
                 if (metrics.isEmpty() || top + dp(34f) > footerTop) return
                 val column = width / metrics.size
-                c.drawLine(x, top, x + width, top, rule)
+                val gap = min(dp(5f), column * .10f)
+                val padding = min(dp(7f), column * .12f)
                 metrics.forEachIndexed { i, (value, label) ->
                     val left = x + column * i
-                    profileText(value?.let(::compactCount) ?: "—", left, top + dp(20f),
-                        column - dp(4f), size, countFace, colors.textPrimary)
-                    profileText(label, left, top + dp(32f), column - dp(4f),
+                    val right = left + column - if (i == metrics.lastIndex) 0f else gap
+                    val textWidth = right - left - 2 * padding
+                    chip(RectF(left, top, right, top + dp(34f)), 7f)
+                    profileText(value?.let(::compactCount) ?: "—", left + padding, top + dp(17f),
+                        textWidth, size.coerceAtMost(18f), countFace, colors.textPrimary, minSize = 10f)
+                    profileText(label, left + padding, top + dp(29f), textWidth,
                         if (column >= dp(55f)) 10f else 9f, Typeface.DEFAULT)
                 }
             }
@@ -396,10 +506,14 @@ internal object FocusWidgetPainter {
 
             fun identityBlock(x: Float, top: Float, width: Float, size: Float, compact: Boolean = false) {
                 if (d.profileShowName) identity(name, x, top + dp(size), width, size, bold = true)
-                if (d.profileShowHandle) {
-                    val handleSize = if (compact) 10f else 12f
-                    val baseline = if (d.profileShowName) size + handleSize + 4f else handleSize + 1f
-                    identity(login, x, top + dp(baseline), width, handleSize)
+                if (d.profileShowHandle && width > dp(2f)) {
+                    val handleSize = if (compact) 9f else 11f
+                    val pillTop = top + dp(if (d.profileShowName) size + 3f else 0f)
+                    val padding = min(dp(6f), width * .12f)
+                    val pillWidth = min(width, paint(handleSize).measureText(login) + 2 * padding + dp(3f))
+                    chip(RectF(x, pillTop, x + pillWidth, pillTop + dp(handleSize + 4f)), 8f)
+                    identity(login, x + padding, pillTop + dp(handleSize + 1f),
+                        pillWidth - 2 * padding, handleSize)
                 }
             }
 
@@ -428,22 +542,23 @@ internal object FocusWidgetPainter {
                     val blockHeight = photo + (if (photo > 0f) photoGap else 0f) + identityHeight + metricsHeight
                     var y = r.top + (bodyHeight - blockHeight).coerceAtLeast(0f) / 2f
                     if (photo > 0f) {
-                        avatar(r.left, y, photo)
+                        avatar(r.centerX() - photo / 2f, y, photo)
                         y += photo + photoGap
                     }
                     identityBlock(r.left, y, r.width(), 21f)
                     y += identityHeight
                     metrics.forEachIndexed { i, (value, label) ->
                         val top = y + rowHeight * i
-                        val baseline = top + rowHeight / 2f + dp(5f)
+                        val baseline = top + rowHeight / 2f + dp(3f)
                         val split = r.width() * .55f
                         val count = value?.let(::compactCount) ?: "—"
                         val countPaint = paint(18f, colors.textPrimary).apply { typeface = countFace }
-                        val countWidth = r.width() - split
+                        val padding = dp(8f)
+                        val countWidth = r.width() - split - padding
                         val shown = WidgetRenderer.ellipsize(count, countPaint, countWidth)
-                        c.drawLine(r.left, top, r.right, top, rule)
-                        profileText(label, r.left, baseline, split - dp(6f), 11f, Typeface.DEFAULT)
-                        c.drawText(shown, r.right - countPaint.measureText(shown), baseline, countPaint)
+                        chip(RectF(r.left, top, r.right, top + rowHeight - dp(4f)), 7f)
+                        profileText(label, r.left + padding, baseline, split - padding - dp(4f), 11f, Typeface.DEFAULT)
+                        c.drawText(shown, r.right - padding - countPaint.measureText(shown), baseline, countPaint)
                     }
                 }
                 wide -> {
@@ -490,35 +605,40 @@ internal object FocusWidgetPainter {
             }
 
             if (dock.isNotEmpty()) {
-                c.drawLine(r.left, footerTop + dp(8f), r.right, footerTop + dp(8f), rule)
                 val slot = r.width() / dock.size
                 val centerY = footerTop + dp(28f)
                 dock.forEachIndexed { i, item ->
                     val centerX = r.left + slot * (i + .5f)
-                    ProfileIcons.draw(c, item.url, centerX, centerY, dp(17f), colors.textSecondary)
+                    val halfWidth = min(slot * .42f, dp(34f))
+                    chip(RectF(centerX - halfWidth, centerY - dp(13f),
+                        centerX + halfWidth, centerY + dp(13f)), 13f)
+                    ProfileIcons.draw(c, item.url, centerX, centerY, dp(16f), colors.textPrimary)
                 }
             }
         }
 
         fun avatar(x: Float, y: Float, size: Float) {
+            if (size <= 0f) return
             val rect = RectF(x, y, x + size, y + size)
+            val radius = min(dp(14f), size * .23f)
+            chip(rect, radius / s, accented = true)
+            rect.inset(min(dp(2.5f), size * .10f), min(dp(2.5f), size * .10f))
             val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             if (avatar != null) {
                 val shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                val scale = maxOf(size / avatar.width, size / avatar.height)
-                val matrix = Matrix().apply { setScale(scale, scale); postTranslate(x + (size - avatar.width * scale)/2, y + (size - avatar.height * scale)/2) }
-                shader.setLocalMatrix(matrix); p.shader = shader
-                c.drawRoundRect(rect, dp(3f), dp(3f), p)
+                val scale = maxOf(rect.width() / avatar.width, rect.height() / avatar.height)
+                val matrix = Matrix().apply {
+                    setScale(scale, scale)
+                    postTranslate(rect.centerX() - avatar.width * scale / 2, rect.centerY() - avatar.height * scale / 2)
+                }
+                shader.setLocalMatrix(matrix)
+                p.shader = shader
+                c.drawRoundRect(rect, radius, radius, p)
             } else {
-                p.color = colors.levels[2]; c.drawRoundRect(rect, dp(3f), dp(3f), p)
+                p.color = colors.levels[2]
+                c.drawRoundRect(rect, radius, radius, p)
                 line(data.contributions.username.take(1).uppercase(), x, y + size * .65f, size, size / s * .42f, center = true)
             }
-            rect.inset(dp(.4f), dp(.4f))
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = dp(.8f)
-            p.color = colors.border
-            c.drawRoundRect(rect, dp(2.6f), dp(2.6f), p)
         }
     }
 }

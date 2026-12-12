@@ -1,5 +1,6 @@
 package com.example.githubwidget.widget
 
+import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -12,6 +13,7 @@ import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.data.ReviewResults
+import com.example.githubwidget.design.Corners
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
 import com.example.githubwidget.design.WidgetStyleRenderer
@@ -53,7 +55,7 @@ internal object ReviewCardPainter {
         val save = canvas.save()
         canvas.scale(scale, scale)
         try {
-            Card(canvas, width, height, design, inbox, styleRenderer, styleTokens).draw()
+            Card(canvas, width, height, design, inbox, isDark, styleRenderer, styleTokens).draw()
         } finally {
             canvas.restoreToCount(save)
         }
@@ -65,13 +67,19 @@ internal object ReviewCardPainter {
         val height: Float,
         val design: WidgetDesign,
         val inbox: ReviewInboxState?,
+        val isDark: Boolean,
         val styleRenderer: WidgetStyleRenderer?,
         val styleTokens: WidgetStyleTokens?,
     ) {
         val palette = design.reviewColor
         val next = design.layout == WidgetLayout.REVIEW_NEXT
-        val textColor = styleTokens?.textPrimary ?: if (next) palette.ink else 0xFFF6EBDD.toInt()
-        val quiet = styleTokens?.textSecondary ?: if (next) palette.ink else ColorUtils.blendARGB(textColor, palette.surface, .23f)
+        val base = ColorUtils.setAlphaComponent(styleTokens?.cardColor ?: if (isDark) palette.surface else palette.paper, 255)
+        val accent = styleTokens?.accent ?: if (isDark) palette.paper else palette.ink
+        val tile = ColorUtils.compositeColors(styleTokens?.surfaceTileColor ?: tint(base, accent, .09f), base)
+        val primary = styleTokens?.textPrimary ?: if (isDark) Color.WHITE else palette.ink
+        val secondary = styleTokens?.textSecondary ?: tint(primary, base, .28f)
+        val textColor = readable(primary, base)
+        val quiet = readable(secondary, base)
         val pad = minOf(width * .09f, height * .13f, 18f)
         val right = width - pad
         val interior = right - pad
@@ -79,16 +87,21 @@ internal object ReviewCardPainter {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         fun draw() {
-            val radius = minOf(styleTokens?.cornerRadiusOverrideDp ?: 20f, height * .2f, width * .2f)
+            val radius = if (design.corners == Corners.SHARP) 0f else minOf(styleTokens?.cornerRadiusOverrideDp ?: design.corners.dp, height * .2f, width * .2f)
             val bounds = RectF(0f, 0f, width, height)
+            canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
+            canvas.drawColor(base)
             if (styleRenderer != null && styleTokens != null) {
                 styleRenderer.drawCardBackground(canvas, bounds, radius, 1f, design, styleTokens)
                 styleRenderer.drawCardOverlay(canvas, bounds, radius, 1f, design, styleTokens)
-                canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
-            } else {
-                canvas.clipPath(Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) })
-                canvas.drawColor(if (next) palette.paper else palette.surface)
             }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f
+            paint.color = styleTokens?.borderColor ?: tint(base, primary, .24f)
+            canvas.drawRoundRect(.5f, .5f, width - .5f, height - .5f, radius, radius, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = tint(base, primary, .35f)
+            canvas.drawLine(radius, .5f, width - radius, .5f, paint)
             val requests = orderedRequests(inbox)
             if (requests.isEmpty()) {
                 line(design.layout.label, pad, pad + 13f, interior, 13f, bold = true)
@@ -108,84 +121,134 @@ internal object ReviewCardPainter {
         }
 
         private fun drawNext(request: ReviewRequest, total: Int) {
-            val header = pad + 12f
-            val badge = "$total to review"
-            val badgeWidth = minOf(interior * .44f, 88f)
-            line("Up next", pad, header, interior - badgeWidth - 5f, 13f, bold = true)
-            line(badge, right - badgeWidth, header, badgeWidth, 11f, alignRight = true)
-
-            val compact = height < 125f
-            val personY = if (compact) header + 18f else maxOf(header + 25f, height * .35f)
-            val author = request.author?.takeIf { height >= 96f }
-            if (author != null) {
-                initials(author, pad + 10f, personY - 4f, 10f, palette.ink, palette.paper)
-                val label = if (compact) "$author · review requested" else "$author is waiting for your review"
-                line(label, pad + 26f, personY, interior - 26f, 11f)
-            }
-            val top = if (author == null) header + 9f else personY + 8f
-            val footer = height - pad
-            val showFooter = height >= 88f
-            val titleBottom = footer - if (showFooter) 15f else 0f
-            val availableHeight = titleBottom - top
-            if (availableHeight >= 12f) {
-                val lines = if (compact) 1 else 2
-                val titleSize = minOf(32f, width * .095f, availableHeight / (lines * 1.17f)).coerceAtLeast(11f)
+            header("UP NEXT", total, true)
+            val footer = height - pad - 9f
+            val hasFooter = footer - pad >= 53f
+            val author = request.author?.takeIf { it.isNotBlank() && height >= 116f }
+            val top = pad + 22f
+            val bottom = (if (hasFooter) footer - 17f else height - pad) - if (author != null) 24f else 0f
+            val room = bottom - top
+            if (room >= 12f) {
+                val size = minOf(30f, interior * .115f, room / 1.26f).coerceAtLeast(9f)
                 val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    typeface = Typeface.SERIF
-                    textSize = titleSize
+                    typeface = Typeface.DEFAULT_BOLD
+                    textSize = size
                     color = textColor
                 }
+                val lines = (room / titlePaint.fontSpacing).toInt().coerceIn(1, 4)
                 val layout = StaticLayout.Builder.obtain(request.title, 0, request.title.length, titlePaint, interior.toInt().coerceAtLeast(1))
-                    .setIncludePad(false)
-                    .setMaxLines(lines)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .build()
+                    .setIncludePad(false).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
                 canvas.save()
-                canvas.translate(pad, top)
+                canvas.translate(pad, top + (room - layout.height).coerceAtLeast(0f) / 2f)
                 layout.draw(canvas)
                 canvas.restore()
             }
-            if (showFooter) {
-                paint.color = ColorUtils.setAlphaComponent(palette.ink, 90)
-                paint.strokeWidth = 1f
-                canvas.drawLine(pad, footer - 12f, right, footer - 12f, paint)
-                val age = age(request)?.let { "Opened $it ago" }
-                val repoWidth = if (age == null) interior else interior * .58f
-                line(repo(request), pad, footer, repoWidth, 10f)
-                age?.let { line(it, pad + repoWidth + 4f, footer, interior - repoWidth - 4f, 10f, alignRight = true) }
+            if (author != null) {
+                paint.typeface = Typeface.DEFAULT
+                paint.textSize = 10f
+                val w = minOf(interior, paint.measureText(author) + 30f)
+                val y = bottom + 12f
+                rounded(pad, y - 9f, pad + w, y + 9f, 9f, tile)
+                val avatar = tint(tile, accent, .32f)
+                initials(author, pad + 9f, y, 8f, avatar, readable(primary, avatar))
+                line(author, pad + 21f, y + 3.5f, w - 25f, 10f, readable(primary, tile))
+            }
+            if (hasFooter) {
+                hairline(footer - 13f)
+                val badge = age(request)?.let { pill(it, right, footer, interior * .35f, base) } ?: 0f
+                line(repo(request), pad, footer + 3.5f, interior - badge - 5f, 10f, quiet, mono = true)
+            }
+        }
+
+        private fun header(label: String, total: Int, branch: Boolean) {
+            val y = pad + 8f
+            val badge = pill(if (branch) "$total OPEN" else "$total", right, y, interior * .4f, base)
+            var x = pad
+            if (branch && interior > 100f) {
+                paint.color = readable(accent, base)
+                paint.strokeWidth = 1.5f
+                canvas.drawLine(x + 2f, y - 4f, x + 2f, y + 4f, paint)
+                canvas.drawPath(Path().apply {
+                    moveTo(x + 9f, y - 4f)
+                    quadTo(x + 9f, y + 2f, x + 2f, y + 2f)
+                }, paint.apply { style = Paint.Style.STROKE })
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(x + 2f, y - 4f, 2f, paint)
+                canvas.drawCircle(x + 9f, y - 4f, 2f, paint)
+                canvas.drawCircle(x + 2f, y + 4f, 2f, paint)
+                x += 17f
+            }
+            paint.typeface = Typeface.MONOSPACE
+            val tracking = .8f
+            val size = minOf(10f, ((right - badge - 4f - x) / label.length - tracking) / .61f)
+            if (size < 5f) return
+            paint.textSize = size
+            paint.color = quiet
+            for (letter in label) {
+                val glyph = letter.toString()
+                canvas.drawText(glyph, x, y + paint.textSize * .35f, paint)
+                x += paint.measureText(glyph) + tracking
+            }
+            if (!branch && inbox?.failed == true) {
+                line("Last check", x + 5f, y + 3f, right - badge - x - 10f, 9f, quiet)
             }
         }
 
         private fun drawQueue(requests: List<ReviewRequest>) {
+            header("REVIEW QUEUE", inbox?.results?.total ?: requests.size, false)
             val row = height / (requests.size + 1)
-            val baseline = row * .56f + 4f
-            line("Review Queue", pad, baseline, interior * .65f, 14f, bold = true)
-            if (inbox?.failed == true) {
-                line("Last check", pad + interior * .65f, baseline, interior * .35f, 10f, alignRight = true)
-            }
             requests.forEachIndexed { index, request ->
                 val top = (index + 1) * row
                 val middle = top + row / 2f
+                val surface = if (index == 0) tile else base
                 if (index == 0) {
-                    paint.color = styleTokens?.surfaceTileColor ?: palette.highlight
-                    canvas.drawRoundRect(pad * .52f, top + 2f, width - pad * .52f, top + row - 2f, 10f, 10f, paint)
-                } else {
-                    paint.color = styleTokens?.innerBorderColor ?: ColorUtils.setAlphaComponent(palette.paper, 55)
-                    paint.strokeWidth = 1f
-                    canvas.drawLine(pad, top, right, top, paint)
+                    val inset = pad * .48f
+                    rounded(inset, top + 1f, width - inset, top + row - 2f, 8f, tint(tile, primary, .18f))
+                    rounded(inset + 1f, top + 2f, width - inset - 1f, top + row - 3f, 7f, tile)
+                    rounded(inset + 2f, top + 8f, inset + 5f, top + row - 9f, 1.5f, readable(accent, tile))
+                } else hairline(top)
+                var left = pad + 4f
+                if (interior >= 118f && row >= 30f) {
+                    val avatar = tint(surface, accent, .22f)
+                    initials(request.author ?: request.repository.substringAfter('/'), left + 10f, middle, 10f,
+                        avatar, readable(primary, avatar))
+                    left += 26f
                 }
-                val hasAvatar = interior >= 118f && row >= 30f
-                val left = if (hasAvatar) pad + 31f else pad
-                if (hasAvatar) initials(request.author ?: request.repository.substringAfter('/'),
-                    pad + 11f, middle, 11f, styleTokens?.surfaceTileColor ?: palette.highlight, styleTokens?.textPrimary ?: palette.paper)
-                val age = age(request)
-                val ageWidth = if (age == null) 14f else 38f
-                val contentWidth = right - left - ageWidth - 4f
-                line(request.title, left, middle + if (row >= 30f) -1f else 4f, contentWidth, 12f, bold = true)
-                if (row >= 30f) line(repo(request), left, middle + 12f, contentWidth, 10f, color = quiet)
-                line(age?.let { "$it ↗" } ?: "↗", right - ageWidth, middle + 4f, ageWidth, 10f,
-                    color = styleTokens?.textSecondary ?: palette.paper, alignRight = true)
+                val badge = age(request)?.let { pill(it, right, middle, interior * .28f, surface) } ?: 0f
+                val space = right - left - badge - 4f
+                line(request.title, left, middle + if (row >= 34f) -1f else 4f, space, 13f, readable(primary, surface), bold = true)
+                if (row >= 34f) line(repo(request), left, middle + 12f, space, 10f, readable(secondary, surface), mono = true)
             }
+        }
+
+        private fun pill(label: String, end: Float, y: Float, limit: Float, surface: Int): Float {
+            paint.typeface = Typeface.MONOSPACE
+            paint.textSize = 9f
+            val w = minOf(limit, paint.measureText(label) + 12f)
+            val fill = tint(surface, accent, .16f)
+            rounded(end - w, y - 8f, end, y + 8f, 8f, fill)
+            line(label, end - w + 6f, y + 3f, w - 12f, 9f, readable(accent, fill), mono = true)
+            return w
+        }
+
+        private fun hairline(y: Float) {
+            paint.color = styleTokens?.innerBorderColor ?: tint(base, primary, .18f)
+            paint.strokeWidth = 1f
+            canvas.drawLine(pad, y, right, y, paint)
+        }
+
+        private fun rounded(l: Float, t: Float, r: Float, b: Float, radius: Float, color: Int) {
+            paint.color = color
+            canvas.drawRoundRect(l, t, r, b, radius, radius, paint)
+        }
+
+        private fun tint(background: Int, foreground: Int, fraction: Float) =
+            ColorUtils.blendARGB(background, ColorUtils.setAlphaComponent(foreground, 255), fraction)
+
+        private fun readable(preferred: Int, surface: Int): Int {
+            val opaque = ColorUtils.setAlphaComponent(preferred, 255)
+            if (ColorUtils.calculateContrast(opaque, surface) >= 4.5) return opaque
+            return if (ColorUtils.calculateContrast(Color.WHITE, surface) >= 4.5) Color.WHITE else Color.BLACK
         }
 
         private fun initials(author: String, x: Float, y: Float, radius: Float, background: Int, foreground: Int) {
@@ -211,13 +274,13 @@ internal object ReviewCardPainter {
         }
 
         private fun line(value: String, x: Float, y: Float, space: Float, size: Float, color: Int = textColor,
-                         bold: Boolean = false, alignRight: Boolean = false) {
+                         bold: Boolean = false, mono: Boolean = false) {
             if (space <= 0f || y > height) return
-            paint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            paint.typeface = if (mono) Typeface.MONOSPACE else if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             paint.textSize = size
             paint.color = color
             val shown = WidgetRenderer.ellipsize(value, paint, space)
-            canvas.drawText(shown, if (alignRight) x + space - paint.measureText(shown) else x, y, paint)
+            canvas.drawText(shown, x, y, paint)
         }
     }
 }
