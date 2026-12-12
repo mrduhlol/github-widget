@@ -202,8 +202,8 @@ object WidgetUpdater {
         density: Float,
     ): Pair<Float, Float> {
         val safeDensity = density.takeIf { it.isFinite() && it > 0f } ?: 1f
-        val candidateW = if (w > maxW && w / safeDensity <= maxW) w / safeDensity else w
-        val candidateH = if (h > maxH && h / safeDensity <= maxH) h / safeDensity else h
+        val candidateW = if (safeDensity >= 1.5f && w > maxW * 1.25f && w / safeDensity <= maxW) w / safeDensity else w
+        val candidateH = if (safeDensity >= 1.5f && h > maxH * 1.25f && h / safeDensity <= maxH) h / safeDensity else h
         return candidateW.coerceIn(1f, maxOf(1f, maxW)) to
             candidateH.coerceIn(1f, maxOf(1f, maxH))
     }
