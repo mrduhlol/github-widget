@@ -150,17 +150,9 @@ object WidgetUpdater {
 
     /** Current orientation size for callers that need a single preview. */
     fun sizeDp(context: Context, options: Bundle?, fallback: SizeF = SizeF(320f, 160f)): SizeF {
-        val landscape = isLandscape(context)
-        val legacy = legacySize(options, landscape, fallback)
+        val legacy = legacySize(options, isLandscape(context), fallback)
         val sizes = exactSizes(options)
         if (sizes.isNotEmpty()) {
-            // In portrait, prefer the widest non-squashed host size so the card fills its frame 1:1.
-            if (!landscape) {
-                val portraitCandidates = sizes.filter { it.height >= 100f && it.width >= it.height * 0.6f }
-                if (portraitCandidates.isNotEmpty()) {
-                    return portraitCandidates.maxBy { it.width }
-                }
-            }
             // OPTION_APPWIDGET_SIZES is unordered; choose by bounds, never list position.
             return sizes.minBy { kotlin.math.abs(it.width - legacy.width) + kotlin.math.abs(it.height - legacy.height) }
         }
