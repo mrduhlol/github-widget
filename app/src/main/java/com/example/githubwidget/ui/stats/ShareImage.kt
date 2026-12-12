@@ -76,6 +76,14 @@ enum class TwinkleSpeed(val label: String, val cycles: Float) {
     FAST("Fast", 4f),
 }
 
+enum class DotAnimation(val label: String) {
+    TWINKLE("Twinkle"),
+    WAVE("Wave"),
+    PULSE("Pulse"),
+    CASCADE("Cascade"),
+    SPARKLE("Sparkle"),
+}
+
 enum class ShareBgPreset(val label: String, val top: Int?, val bottom: Int?, val light: Boolean = false) {
     AUTO("Auto", null, null),
     OBSIDIAN("Obsidian", 0xFF090B10.toInt(), 0xFF151C2C.toInt()),
@@ -97,6 +105,7 @@ data class ShareConfig(
     val numberFont: NumberFont? = null,
     val cellShape: CellShape? = null,
     val twinkleSpeed: TwinkleSpeed = TwinkleSpeed.MEDIUM,
+    val dotAnimation: DotAnimation = DotAnimation.TWINKLE,
     val showProfile: Boolean = true,
     val showArchetype: Boolean = true,
     val showPeakCallout: Boolean = true,
@@ -114,6 +123,7 @@ data class ShareConfig(
             .putString("numberFont", numberFont?.name)
             .putString("cellShape", cellShape?.name)
             .putString("twinkleSpeed", twinkleSpeed.name)
+            .putString("dotAnimation", dotAnimation.name)
             .putBoolean("showProfile", showProfile)
             .putBoolean("showArchetype", showArchetype)
             .putBoolean("showPeakCallout", showPeakCallout)
@@ -135,6 +145,7 @@ data class ShareConfig(
                 numberFont = NumberFont.entries.firstOrNull { it.name == p.getString("numberFont", null) } ?: fallbackFont,
                 cellShape = CellShape.entries.firstOrNull { it.name == p.getString("cellShape", null) } ?: fallbackShape,
                 twinkleSpeed = TwinkleSpeed.entries.firstOrNull { it.name == p.getString("twinkleSpeed", null) } ?: TwinkleSpeed.MEDIUM,
+                dotAnimation = DotAnimation.entries.firstOrNull { it.name == p.getString("dotAnimation", null) } ?: DotAnimation.TWINKLE,
                 showProfile = p.getBoolean("showProfile", true),
                 showArchetype = p.getBoolean("showArchetype", true),
                 showPeakCallout = p.getBoolean("showPeakCallout", true),
@@ -348,9 +359,9 @@ internal object ShareImage {
         val isWide = config.format == ShareFormat.WIDE
         val isStory = config.format == ShareFormat.STORY
         val isSquare = config.format == ShareFormat.SQUARE
-        val pad = if (isWide) 68f else 72f
-        val topOffset = if (isStory) 160f else if (isWide || isSquare) 52f else 76f
-        val bottomPad = if (isStory) 150f else if (isWide || isSquare) 44f else 64f
+        val pad = if (isWide) 64f else 72f
+        val topOffset = if (isStory) 140f else if (isWide) 42f else if (isSquare) 52f else 76f
+        val bottomPad = if (isStory) 120f else if (isWide) 34f else if (isSquare) 44f else 64f
 
         val login = data.profile?.login ?: data.contributions.username
         val name = data.profile?.displayName ?: login
@@ -362,20 +373,20 @@ internal object ShareImage {
             letterSpacing = 0.14f
         }
         if (config.showProfile) {
-            val avSize = if (isWide) 76f else 88f
+            val avSize = if (isWide) 68f else 88f
             drawAvatar(c, avatar, name, pad, cursorY, avSize, theme.accent, theme.textPrimary)
             val tx = pad + avSize + 24f
             val eyebrowW = eyebrowPaint.measureText(eyebrow)
             val maxNameW = (w - pad - eyebrowW - 24f - tx).coerceAtLeast(120f)
-            val nameP = text(if (isWide) 34f else 38f, theme.textPrimary, bold = true)
-            val loginP = text(if (isWide) 24f else 26f, theme.textSecondary)
+            val nameP = text(if (isWide) 32f else 38f, theme.textPrimary, bold = true)
+            val loginP = text(if (isWide) 22f else 26f, theme.textSecondary)
             c.drawText(ellipsize(name, nameP, maxNameW), tx, cursorY + avSize * 0.44f, nameP)
             c.drawText(ellipsize("@$login", loginP, maxNameW), tx, cursorY + avSize * 0.84f, loginP)
             c.drawText(eyebrow, w - pad - eyebrowW, cursorY + avSize * 0.56f, eyebrowPaint)
-            cursorY += avSize + (if (isWide) 36f else 56f)
+            cursorY += avSize + (if (isWide) 24f else if (isStory) 72f else 52f)
         } else {
             c.drawText(eyebrow, pad, cursorY + 26f, eyebrowPaint)
-            cursorY += if (isWide) 52f else 72f
+            cursorY += if (isWide) 44f else 72f
         }
 
         // 3. Hero number + Archetype badge
@@ -384,28 +395,28 @@ internal object ShareImage {
             ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
             ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
         }
-        val heroSize = if (isWide) 136f else if (isSquare) 134f else if (isStory) 196f else 176f
+        val heroSize = if (isWide) 114f else if (isSquare) 130f else if (isStory) 192f else 172f
         val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
         cursorY += heroSize * 0.84f
         c.drawText(heroNum, pad - 4f, cursorY, heroPaint)
 
-        val subPaint = text(if (isWide || isSquare) 32f else 42f, theme.textSecondary)
+        val subPaint = text(if (isWide || isSquare) 30f else 42f, theme.textSecondary)
         if (isWide || isSquare) {
             val heroW = heroPaint.measureText(heroNum)
             c.drawText(heroLabel, pad + heroW + 22f, cursorY - 10f, subPaint)
         } else {
-            cursorY += 56f
+            cursorY += 54f
             c.drawText(heroLabel, pad, cursorY, subPaint)
         }
 
         if (config.showArchetype) {
             val arch = archetype(stats)
-            cursorY += if (isWide) 28f else 38f
-            val badgePaint = text(if (isWide) 22f else 24f, theme.accent, bold = true, mono = true).apply {
+            cursorY += if (isWide) 20f else 36f
+            val badgePaint = text(if (isWide) 20f else 24f, theme.accent, bold = true, mono = true).apply {
                 letterSpacing = 0.08f
             }
             val bw = badgePaint.measureText(arch.badge) + 44f
-            val bh = if (isWide) 46f else 52f
+            val bh = if (isWide) 42f else 52f
             val pill = RectF(pad, cursorY, pad + bw, cursorY + bh)
             c.drawRoundRect(pill, bh / 2f, bh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 28 else 24)
@@ -416,29 +427,51 @@ internal object ShareImage {
                 color = ColorUtils.setAlphaComponent(theme.accent, 140)
             })
             c.drawText(arch.badge, pill.left + 22f, pill.centerY() + badgePaint.textSize * 0.35f, badgePaint)
-            val noteP = text(if (isWide) 24f else 28f, theme.textSecondary)
+            val noteP = text(if (isWide) 22f else 28f, theme.textSecondary)
             c.drawText(
                 ellipsize(arch.subtitle, noteP, (w - pad - pill.right - 20f).coerceAtLeast(80f)),
                 pill.right + 20f,
                 pill.centerY() + noteP.textSize * 0.35f,
                 noteP,
             )
-            cursorY += bh + (if (isWide) 28f else 44f)
+            cursorY += bh + (if (isWide) 20f else 36f)
         } else {
-            cursorY += if (isWide) 28f else 44f
+            cursorY += if (isWide) 20f else 36f
         }
 
-        // 4. Full-bleed Heatmap (optional glass/bento tile)
-        val graphH = if (isWide) 220f else if (isSquare) 216f else if (isStory) 340f else 260f
-        val graphRect = RectF(pad, cursorY, w - pad, cursorY + graphH)
+        // Compute bottom anchors so 9:16, 4:5, 1:1, and 16:9 all have balanced vertical rhythm
+        val footY = h - bottomPad
+        val stripH = if (isWide) 96f else 136f
+        val stripBottom = if (config.showBranding) footY - (if (isWide) 32f else if (isStory) 76f else 48f) else footY
+        val stripTop = if (config.showStatsStrip) stripBottom - stripH else stripBottom
+
+        // 4. Full-bleed Heatmap (optional glass/bento tile) sized to fill width cleanly
+        val tilePadX = if (theme.useBentoTile || theme.useGlassRim) 28f else 0f
+        val tilePadY = if (theme.useBentoTile || theme.useGlassRim) 24f else 0f
+        val availGraphW = (w - 2 * pad) - 2 * tilePadX
+        val naturalCell = availGraphW / (53f + 52f * GraphPainter.GAP)
+        val monthH = if (isWide) 34f else 38f
+        val naturalGraphH = monthH + 7f * naturalCell + 6f * naturalCell * GraphPainter.GAP + 2 * tilePadY
+        val peakH = if (config.showPeakCallout && stats.bestDay != null) (if (isWide) 42f else 54f) else 0f
+        val middleAvail = (stripTop - cursorY - peakH - (if (isWide) 16f else 32f)).coerceAtLeast(140f)
+        val graphH = minOf(naturalGraphH, middleAvail)
+        val graphBlockH = graphH + peakH
+        val graphTop = if (isStory) {
+            cursorY + ((stripTop - cursorY - graphBlockH) * 0.45f).coerceAtLeast(16f)
+        } else {
+            cursorY + ((stripTop - cursorY - graphBlockH) * 0.42f).coerceAtLeast(8f)
+        }
+        val graphRect = RectF(pad, graphTop, w - pad, graphTop + graphH)
         if (theme.useBentoTile || theme.useGlassRim) {
             drawStyledTile(c, graphRect, 32f, theme)
         }
-        val graphInner = if (theme.useBentoTile || theme.useGlassRim) {
-            RectF(graphRect.left + 28f, graphRect.top + 24f, graphRect.right - 28f, graphRect.bottom - 24f)
-        } else {
-            graphRect
-        }
+        val graphInner = RectF(
+            graphRect.left + tilePadX,
+            graphRect.top + tilePadY,
+            graphRect.right - tilePadX,
+            graphRect.bottom - tilePadY,
+        )
+        val glowColor = if (theme.isDark) Color.WHITE else theme.accent
         GraphPainter.draw(
             c,
             graphInner,
@@ -449,11 +482,13 @@ internal object ShareImage {
                 weekStartsMonday = design.weekStartsMonday,
                 weeks = 53,
                 maxCellPx = 42f,
-                monthLabelPaint = text(22f, theme.textSecondary),
-                monthLabelHeightPx = 38f,
+                monthLabelPaint = text(if (isWide) 20f else 22f, theme.textSecondary),
+                monthLabelHeightPx = monthH,
+                cellGlow = cellGlowLambda(config, p),
+                cellGlowColor = glowColor,
             ),
         )
-        cursorY = graphRect.bottom + 24f
+        cursorY = graphRect.bottom + (if (isWide) 16f else 24f)
 
         // Peak-day callout
         if (config.showPeakCallout && stats.bestDay != null) {
@@ -461,10 +496,7 @@ internal object ShareImage {
             val peakText = "Peak day · ${stats.bestDay.date.format(shortDate)} · ${numbers.format(stats.bestDay.count)} contributions"
             val dotR = 7f
             c.drawCircle(pad + dotR, cursorY + 14f, dotR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accent })
-            c.drawText(peakText, pad + dotR * 2 + 14f, cursorY + 22f, text(24f, theme.textSecondary, mono = true))
-            cursorY += 54f
-        } else {
-            cursorY += 16f
+            c.drawText(peakText, pad + dotR * 2 + 14f, cursorY + 22f, text(if (isWide) 22f else 24f, theme.textSecondary, mono = true))
         }
 
         // 5. Three-column hairline stat strip
@@ -477,49 +509,43 @@ internal object ShareImage {
                 peakMonth to "Peak month",
                 busiestDay to "Most active",
             )
-            val stripTop = cursorY + (if (isStory) 40f else 12f)
-            val stripH = if (isWide) 112f else 136f
             val colW = (w - 2 * pad) / 3f
             val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.tileBorder
                 strokeWidth = 2f
             }
-            val valP = numberPaint(if (isWide) 52f else 62f, theme.textPrimary, bold(700))
-            val capP = text(if (isWide) 22f else 26f, theme.textSecondary)
+            val valP = numberPaint(if (isWide) 46f else 62f, theme.textPrimary, bold(700))
+            val capP = text(if (isWide) 20f else 26f, theme.textSecondary)
             stripItems.forEachIndexed { idx, (value, caption) ->
                 val x = pad + idx * colW + (if (idx > 0) 24f else 0f)
                 if (idx > 0) {
                     val dx = pad + idx * colW
-                    c.drawLine(dx, stripTop + 12f, dx, stripTop + stripH - 12f, divPaint)
+                    c.drawLine(dx, stripTop + 10f, dx, stripTop + stripH - 10f, divPaint)
                 }
                 c.drawText(value, x, stripTop + valP.textSize * 0.95f, valP)
-                c.drawText(caption, x, stripTop + valP.textSize + 36f, capP)
+                c.drawText(caption, x, stripTop + valP.textSize + (if (isWide) 28f else 36f), capP)
             }
         }
 
         // 6. Minimal branding footer
         if (config.showBranding) {
-            val footY = h - bottomPad
-            val footP = text(24f, theme.textSecondary, mono = true)
+            val footP = text(if (isWide) 22f else 24f, theme.textSecondary, mono = true)
             c.drawText("GH Widgets", pad, footY, footP)
             val handle = "github.com/$login"
             c.drawText(handle, w - pad - footP.measureText(handle), footY, footP)
         }
 
-        // 7. Twinkling active dots overlay (seamless loop when animating & twinkleSpeed != OFF)
-        if (config.twinkleSpeed != TwinkleSpeed.OFF && p < 0.999f) {
-            drawTwinkleOverlay(c, graphInner, data.contributions.days, theme, p, config.twinkleSpeed.cycles)
-            if (config.template == ShareTemplate.NOTHING_OS) {
-                val cycles = config.twinkleSpeed.cycles
-                val redPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-                var dotIdx = 0
-                for (row in 0..2) {
-                    for (col in 0..(2 - row)) {
-                        val pulse = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles - dotIdx * 0.65)).toFloat()
-                        redPaint.color = ColorUtils.setAlphaComponent(0xFFD71921.toInt(), (70 + pulse * 185).toInt())
-                        c.drawCircle(w - 64f - col * 18f, 64f + row * 18f, 4f + pulse * 2.2f, redPaint)
-                        dotIdx++
-                    }
+        // 7. Nothing OS corner red pulse when animating
+        if (config.twinkleSpeed != TwinkleSpeed.OFF && p < 0.999f && config.template == ShareTemplate.NOTHING_OS) {
+            val cycles = config.twinkleSpeed.cycles
+            val redPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            var dotIdx = 0
+            for (row in 0..2) {
+                for (col in 0..(2 - row)) {
+                    val pulse = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles - dotIdx * 0.65)).toFloat()
+                    redPaint.color = ColorUtils.setAlphaComponent(0xFFD71921.toInt(), (70 + pulse * 185).toInt())
+                    c.drawCircle(w - 64f - col * 18f, 64f + row * 18f, 4f + pulse * 2.2f, redPaint)
+                    dotIdx++
                 }
             }
         }
@@ -534,9 +560,10 @@ internal object ShareImage {
         val w = config.format.width.toFloat()
         val h = config.format.height.toFloat()
         val wide = config.format == ShareFormat.WIDE
+        val story = config.format == ShareFormat.STORY
         val print = config.template == ShareTemplate.LETTERPRESS
         val vinyl = config.template == ShareTemplate.VINYL
-        val pad = 68f
+        val pad = if (wide) 64f else 68f
         val ink = theme.textPrimary
         val muted = theme.textSecondary
         val accent = theme.accent
@@ -544,8 +571,9 @@ internal object ShareImage {
         c.drawRect(0f, 0f, w, h, Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, h, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         })
-        val center = h * 0.32f
-        val radius = minOf(h * 0.185f, w * 0.205f)
+        val topY = if (story) 110f else if (wide) 36f else 48f
+        val center = if (story) h * 0.27f else if (wide) h * 0.27f else h * 0.30f
+        val radius = if (wide) minOf(h * 0.165f, w * 0.135f) else minOf(h * 0.165f, w * 0.21f)
         val cx = w - pad - radius
         val phase = p * Math.PI * 2
         if (vinyl) {
@@ -590,14 +618,15 @@ internal object ShareImage {
             }
         }
 
-        val caption = text(24f, muted, mono = true)
+        val caption = text(if (wide) 22f else 24f, muted, mono = true)
         val login = data.profile?.login ?: data.contributions.username
         if (config.showProfile) {
-            drawAvatar(c, avatar, data.profile?.displayName ?: login, pad, 40f, 70f, accent, ink)
-            c.drawText(ellipsize("@$login", caption, w - 540f), pad + 90f, 84f, caption)
+            val avSize = if (wide) 60f else 70f
+            drawAvatar(c, avatar, data.profile?.displayName ?: login, pad, topY, avSize, accent, ink)
+            c.drawText(ellipsize("@$login", caption, w - 540f), pad + avSize + 20f, topY + avSize * 0.62f, caption)
         }
         val title = "GITHUB  /  LAST 12 MONTHS"
-        c.drawText(title, w - pad - caption.measureText(title), 84f, caption)
+        c.drawText(title, w - pad - caption.measureText(title), topY + (if (wide) 38f else 44f), caption)
         val (value, label) = when (config.headline) {
             ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
             ShareHeadline.STREAK -> numbers.format(stats.longestStreak) to "longest streak (days)"
@@ -605,40 +634,44 @@ internal object ShareImage {
         }
         val available = cx - radius - pad - 32f
         val face = if (print && config.numberFont == null) Typeface.create("serif", Typeface.BOLD) else bold(800)
-        val hero = numberPaint(minOf(h * .185f, 242f), ink, face).apply {
+        val hero = numberPaint(minOf(h * .17f, 224f), ink, face).apply {
             letterSpacing = -.04f
             textSize *= minOf(1f, available / measureText(value))
         }
-        val baseline = center + hero.textSize * .16f
+        val baseline = center + hero.textSize * .14f
         c.drawText(value, pad, baseline, hero)
-        val sub = text(40f, ink, bold = true)
-        c.drawText(label, pad, baseline + hero.textSize * .2f + 43f, sub)
-        val graphTop = h * (if (wide) .51f else .54f)
-        val graph = RectF(pad, graphTop, w - pad, graphTop + minOf(210f, h * .184f))
+        val sub = text(if (wide) 34f else 40f, ink, bold = true)
+        c.drawText(label, pad, baseline + hero.textSize * .18f + (if (wide) 36f else 44f), sub)
+
+        val graphTop = if (wide) h * .46f else if (story) h * .49f else h * .51f
+        val graphH = if (wide) 216f else if (story) 260f else minOf(220f, h * .19f)
+        val graph = RectF(pad, graphTop, w - pad, graphTop + graphH)
+        val glowColor = if (theme.isDark) Color.WHITE else theme.accent
         GraphPainter.draw(c, graph, data.contributions.days, GraphPainter.Spec(
             levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
             weekStartsMonday = design.weekStartsMonday, weeks = 53, maxCellPx = 42f,
-            monthLabelPaint = text(22f, muted), monthLabelHeightPx = 36f,
+            monthLabelPaint = text(if (wide) 20f else 22f, muted),
+            monthLabelHeightPx = if (wide) 32f else 36f,
+            cellGlow = cellGlowLambda(config, p),
+            cellGlowColor = glowColor,
         ))
-        if (config.twinkleSpeed != TwinkleSpeed.OFF && p < .999f) {
-            drawTwinkleOverlay(c, graph, data.contributions.days, theme, p, config.twinkleSpeed.cycles)
-        }
         if (config.showPeakCallout) stats.bestDay?.let { day ->
             val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
-            c.drawText("Peak day  /  $date  ·  ${numbers.format(day.count)}", pad, graph.bottom + 36f, caption)
+            c.drawText("Peak day  /  $date  ·  ${numbers.format(day.count)}", pad, graph.bottom + (if (wide) 28f else 40f), caption)
         }
+        val footY = h - (if (story) 88f else if (wide) 28f else 36f)
         if (config.showStatsStrip) {
-            val row = h * (if (wide) .81f else .82f)
-            c.drawLine(pad, row - 24f, w - pad, row - 24f, Paint().apply { color = muted; strokeWidth = 2f })
+            val row = if (wide) h * .79f else if (story) h * .78f else h * .80f
+            c.drawLine(pad, row - (if (wide) 18f else 24f), w - pad, row - (if (wide) 18f else 24f), Paint().apply { color = ColorUtils.setAlphaComponent(muted, 110); strokeWidth = 2f })
             val metrics = listOf("Contributions" to stats.total, "Active days" to stats.activeDays, "Best streak (days)" to stats.longestStreak)
             metrics.forEachIndexed { i, (key, count) ->
                 val x = pad + i * (w - pad * 2) / 3
-                c.drawText(key, x, row + 12f, text(25f, muted))
-                c.drawText(numbers.format(count), x, row + minOf(84f, h * .076f), numberPaint(minOf(60f, h * .054f), ink, bold(700)))
+                c.drawText(key, x, row + (if (wide) 10f else 14f), text(if (wide) 22f else 25f, muted))
+                c.drawText(numbers.format(count), x, row + (if (wide) 64f else minOf(84f, h * .072f)), numberPaint(if (wide) 48f else minOf(60f, h * .052f), ink, bold(700)))
             }
         }
-        if (config.showArchetype) c.drawText(archetype(stats).badge, pad, h - 36f, text(25f, accent, bold = true, mono = true))
-        if (config.showBranding) c.drawText("GH Widgets", w - pad - caption.measureText("GH Widgets"), h - 36f, caption)
+        if (config.showArchetype) c.drawText(archetype(stats).badge, pad, footY, text(if (wide) 22f else 25f, accent, bold = true, mono = true))
+        if (config.showBranding) c.drawText("GH Widgets", w - pad - caption.measureText("GH Widgets"), footY, caption)
     }
 
 
@@ -656,7 +689,7 @@ internal object ShareImage {
         p: Float,
     ) {
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF080A0F.toInt(), 0xFF0C1018.toInt(), Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         })
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
@@ -680,24 +713,30 @@ internal object ShareImage {
         val cellH = (ribbonBottom - ribbonTop - gap * (rows - 1)) / rows
         val cellSize = minOf(cellW, cellH)
         val gridW = cellSize * cols + gap * (cols - 1)
+        val gridH = cellSize * rows + gap * (rows - 1)
         val startX = ribbonLeft + (ribbonRight - ribbonLeft - gridW) / 2f
+        val startY = ribbonTop + (ribbonBottom - ribbonTop - gridH) / 2f
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = cellSize * theme.cellRadiusFraction
         val cycles = config.twinkleSpeed.cycles
+        val glowColor = if (theme.isDark) Color.WHITE else theme.accent
         days.forEachIndexed { idx, day ->
             val col = idx % cols
             val row = idx / cols
             val x = startX + col * (cellSize + gap)
-            val y = ribbonTop + row * (cellSize + gap)
+            val y = startY + row * (cellSize + gap)
             val lv = day.level.coerceIn(0, 4)
             var color = theme.levels[lv]
-            if (lv > 0 && cycles > 0f && p < 0.999f) {
-                val phase = (idx * 0.73f) % (Math.PI * 2.0)
-                val tw = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles + phase)).toFloat()
-                color = ColorUtils.blendARGB(color, Color.WHITE, tw * 0.32f)
+            val glow = if (cycles > 0f && p < 0.999f) {
+                computeCellGlow(config.dotAnimation, row, col, rows, cols, lv, p, cycles)
+            } else 0f
+            if (glow > 0.01f) {
+                color = ColorUtils.blendARGB(color, glowColor, glow * 0.55f)
             }
             cellPaint.color = color
-            c.drawRoundRect(x, y, x + cellSize, y + cellSize, r, r, cellPaint)
+            val scale = 1f + 0.10f * glow
+            val inset = cellSize * (1f - scale) / 2f
+            c.drawRoundRect(x + inset, y + inset, x + cellSize - inset, y + cellSize - inset, r * scale, r * scale, cellPaint)
             if (stats.bestDay?.date == day.date) {
                 c.drawRoundRect(x - 3f, y - 3f, x + cellSize + 3f, y + cellSize + 3f, r + 2f, r + 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
@@ -707,8 +746,8 @@ internal object ShareImage {
             }
         }
 
-        // Left column: identity, hero, archetype, stacked stats
-        var y = h * 0.09f
+        // Left column: identity, hero, archetype, evenly spaced stacked stats
+        var y = startY
         val login = data.profile?.login ?: data.contributions.username
         val name = data.profile?.displayName ?: login
         if (config.showProfile) {
@@ -717,11 +756,11 @@ internal object ShareImage {
             val loginP = text(22f, theme.textSecondary)
             c.drawText(ellipsize(name, nameP, leftW - 104f), pad + 92f, y + 34f, nameP)
             c.drawText(ellipsize("@$login", loginP, leftW - 104f), pad + 92f, y + 66f, loginP)
-            y += 120f
+            y += 126f
         }
         val eyebrowP = text(22f, theme.accent, bold = true, mono = true).apply { letterSpacing = 0.12f }
         c.drawText("${Year.now().value} IN COMMITS", pad, y, eyebrowP)
-        y += 130f
+        y += 134f
 
         val (heroNum, heroLabel) = when (config.headline) {
             ShareHeadline.TOTAL -> numbers.format(stats.total) to "contributions"
@@ -732,7 +771,7 @@ internal object ShareImage {
         c.drawText(heroNum, pad - 4f, y, heroP)
         y += 48f
         c.drawText(heroLabel, pad, y, text(34f, theme.textSecondary))
-        y += 42f
+        y += 46f
 
         if (config.showArchetype) {
             val arch = archetype(stats)
@@ -760,14 +799,18 @@ internal object ShareImage {
                     add("${stats.bestDay.date.format(shortDate)} · ${stats.bestDay.count}" to "Peak day")
                 }
             }
-            val valP = numberPaint(44f, theme.textPrimary, bold(700))
+            val valP = numberPaint(46f, theme.textPrimary, bold(700))
             val capP = text(22f, theme.textSecondary)
             val divP = Paint().apply { color = theme.tileBorder; strokeWidth = 1.5f }
-            rowsList.forEach { (v, cap) ->
-                c.drawText(v, pad, y, valP)
-                c.drawText(cap, pad, y + 30f, capP)
-                c.drawLine(pad, y + 52f, leftW, y + 52f, divP)
-                y += 96f
+            val bottomLimit = startY + gridH - 40f
+            val stepY = ((bottomLimit - y) / rowsList.size.coerceAtLeast(1)).coerceIn(96f, 160f)
+            rowsList.forEachIndexed { idx, (v, cap) ->
+                val rowY = y + idx * stepY
+                c.drawText(v, pad, rowY, valP)
+                c.drawText(cap, pad, rowY + 32f, capP)
+                if (idx < rowsList.lastIndex) {
+                    c.drawLine(pad, rowY + 56f, leftW, rowY + 56f, divP)
+                }
             }
         }
         if (config.showBranding) {
@@ -775,37 +818,61 @@ internal object ShareImage {
         }
     }
 
-    private fun drawTwinkleOverlay(
-        c: Canvas,
-        graphArea: RectF,
-        days: List<com.example.githubwidget.data.Day>,
-        theme: PosterTheme,
+    private fun cellGlowLambda(
+        config: ShareConfig,
+        p: Float,
+    ): ((col: Int, row: Int, weeks: Int, level: Int) -> Float)? {
+        val cycles = config.twinkleSpeed.cycles
+        if (cycles <= 0f || p >= 0.999f) return null
+        val anim = config.dotAnimation
+        return { col, row, weeks, level ->
+            computeCellGlow(anim, col, row, weeks, 7, level, p, cycles)
+        }
+    }
+
+    private fun computeCellGlow(
+        animation: DotAnimation,
+        col: Int,
+        row: Int,
+        cols: Int,
+        rows: Int,
+        level: Int,
         p: Float,
         cycles: Float,
-    ) {
-        if (days.isEmpty() || graphArea.isEmpty) return
-        val cols = 53
-        val rows = 7
-        val topOffset = 38f
-        val gridH = (graphArea.height() - topOffset).coerceAtLeast(1f)
-        val cellW = graphArea.width() / cols
-        val cellH = gridH / rows
-        val cell = minOf(cellW, cellH) * 0.78f
-        val r = cell * theme.cellRadiusFraction
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val recent = days.takeLast(cols * rows)
-        recent.forEachIndexed { i, day ->
-            if (day.level <= 0) return@forEachIndexed
-            val phase = (i * 1.17f) % (Math.PI * 2.0)
-            val tw = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles + phase)).toFloat()
-            if (tw < 0.55f) return@forEachIndexed
-            val col = i / rows
-            val row = i % rows
-            val cx = graphArea.left + (col + 0.5f) * cellW
-            val cy = graphArea.top + topOffset + (row + 0.5f) * cellH
-            val alpha = ((tw - 0.55f) / 0.45f * 135f).toInt().coerceIn(0, 150)
-            paint.color = ColorUtils.setAlphaComponent(theme.accent, alpha)
-            c.drawRoundRect(cx - cell / 2f, cy - cell / 2f, cx + cell / 2f, cy + cell / 2f, r, r, paint)
+    ): Float {
+        if (level <= 0) return 0f
+        val theta = p * Math.PI * 2.0 * cycles
+        val levelBoost = 0.55f + 0.45f * (level / 4f)
+        return when (animation) {
+            DotAnimation.TWINKLE -> {
+                val seed = (col * 17 + row * 31) * 2.3999632
+                val s = (0.5 + 0.5 * kotlin.math.sin(theta + seed)).toFloat()
+                (s * s) * levelBoost * 0.85f
+            }
+            DotAnimation.WAVE -> {
+                val normX = col.toDouble() / cols.coerceAtLeast(1)
+                val normY = row.toDouble() / rows.coerceAtLeast(1)
+                val s = (0.5 + 0.5 * kotlin.math.sin(theta - normX * Math.PI * 2.0 - normY * 0.9)).toFloat()
+                (s * s * s) * levelBoost
+            }
+            DotAnimation.PULSE -> {
+                val dx = (col.toDouble() / cols.coerceAtLeast(1) - 0.5) * 2.0
+                val dy = (row.toDouble() / rows.coerceAtLeast(1) - 0.5) * 2.0
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                val s = (0.5 + 0.5 * kotlin.math.sin(theta - dist * Math.PI * 1.8)).toFloat()
+                (s * s) * levelBoost
+            }
+            DotAnimation.CASCADE -> {
+                val normY = row.toDouble() / rows.coerceAtLeast(1)
+                val s = (0.5 + 0.5 * kotlin.math.sin(theta - normY * Math.PI * 2.0 - col * 0.22)).toFloat()
+                (s * s * s) * levelBoost
+            }
+            DotAnimation.SPARKLE -> {
+                val seed = (col * 29 + row * 53) * 1.6180339 * Math.PI * 2.0
+                val s = (0.5 + 0.5 * kotlin.math.sin(theta + seed)).toFloat()
+                val sharp = s * s * s * s * s * s
+                (sharp * (0.65f + 0.35f * (level / 4f))).coerceIn(0f, 1f)
+            }
         }
     }
 

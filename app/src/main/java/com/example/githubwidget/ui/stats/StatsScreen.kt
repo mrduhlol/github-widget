@@ -550,13 +550,15 @@ private fun WeekdayCard(stats: Stats, weekStartsMonday: Boolean) {
         DayOfWeek.of(it + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault()).trimEnd('.')
     }
     val busiest = stats.busiestWeekday
-    val highlight = busiest?.let { order.indexOf(it.value - 1) }
+    val defaultHighlight = busiest?.let { order.indexOf(it.value - 1) }
         ?: values.indices.maxByOrNull { values[it] }?.takeIf { values[it] > 0 }
+    var selected by remember(values, weekStartsMonday) { mutableStateOf(defaultHighlight) }
     SectionCard(title = "Days of the week", subtitle = "Contributions for each day of the week over the last year.") {
         BarChart(
             values = values,
             labels = labels,
-            highlight = highlight,
+            highlight = selected,
+            onSelect = { selected = it },
             description = buildString {
                 append("Contributions by day of the week. ")
                 order.forEachIndexed { i, d ->
@@ -574,11 +576,15 @@ private fun MonthsCard(stats: Stats) {
         ym.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()).trimEnd('.').take(3)
     }
     val best = values.indices.maxByOrNull { values[it] }?.takeIf { values[it] > 0 }
+    var selected by remember(values) { mutableStateOf(best) }
+    val active = selected ?: best
     SectionCard(title = "Months") {
-        if (best != null) {
-            val (ym, total) = stats.months[best]
+        if (active != null && active in stats.months.indices) {
+            val (ym, total) = stats.months[active]
+            val monthName = ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            val title = if (active == best) "Your best month was $monthName" else "$monthName ${ym.year}"
             Text(
-                "Your best month was ${ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())}",
+                title,
                 style = MaterialTheme.typography.titleSmall,
                 color = AppTheme.colors.textPrimary,
             )
@@ -598,7 +604,8 @@ private fun MonthsCard(stats: Stats) {
         BarChart(
             values = values,
             labels = labels,
-            highlight = best,
+            highlight = active,
+            onSelect = { selected = it },
             spacing = 5.dp,
             barAreaHeight = 110.dp,
             description = buildString {

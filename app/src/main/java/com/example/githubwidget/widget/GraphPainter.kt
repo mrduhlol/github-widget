@@ -1,8 +1,10 @@
 package com.example.githubwidget.widget
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.data.Day
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -33,6 +35,9 @@ object GraphPainter {
         val monthLabelPaint: Paint? = null,
         val monthLabelHeightPx: Float = 0f,
         val replayElapsedMs: Long? = null,
+        /** Optional per-cell glow intensity in [0f, 1f] for Share Studio animations. */
+        val cellGlow: ((col: Int, row: Int, weeks: Int, level: Int) -> Float)? = null,
+        val cellGlowColor: Int = Color.WHITE,
     )
 
     /** First day of the week containing [date]. */
@@ -130,7 +135,16 @@ object GraphPainter {
                         displayRadius *= scale
                     }
                 }
-                fill.color = spec.levels[displayLevel]
+                var color = spec.levels[displayLevel]
+                val glow = spec.cellGlow?.invoke(col, row, weeks, level)?.coerceIn(0f, 1f) ?: 0f
+                if (glow > 0.01f) {
+                    color = ColorUtils.blendARGB(color, spec.cellGlowColor, glow * 0.58f)
+                    val scale = 1f + 0.12f * glow
+                    val inset = cell * (1f - scale) / 2f
+                    rect.inset(inset, inset)
+                    displayRadius *= scale
+                }
+                fill.color = color
                 canvas.drawRoundRect(rect, displayRadius, displayRadius, fill)
             }
         }

@@ -2,6 +2,8 @@ package com.example.githubwidget.ui.stats
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -43,6 +47,7 @@ internal fun BarChart(
     modifier: Modifier = Modifier,
     barAreaHeight: Dp = 120.dp,
     spacing: Dp = 8.dp,
+    onSelect: ((Int) -> Unit)? = null,
 ) {
     val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
     val numbers = remember { NumberFormat.getIntegerInstance() }
@@ -51,47 +56,64 @@ internal fun BarChart(
     val grow = remember(values) { Animatable(0f) }
     LaunchedEffect(values) { grow.animateTo(1f, ExpressiveMotion.slowSpatial()) }
 
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            values.forEachIndexed { i, v ->
-                val isTop = i == highlight
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(22.dp), contentAlignment = Alignment.BottomCenter) {
-                        if (isTop) {
-                            Text(
-                                numbers.format(v),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppTheme.colors.textPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.wrapContentWidth(unbounded = true),
-                            )
-                        }
+    val containerModifier = if (onSelect == null) {
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Row(containerModifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
+        values.forEachIndexed { i, v ->
+            val isTop = i == highlight
+            val label = labels.getOrElse(i) { "" }
+            val barModifier = if (onSelect != null) {
+                val interactionSource = remember { MutableInteractionSource() }
+                Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelect(i) },
+                    )
+                    .semantics(mergeDescendants = true) {
+                        selected = isTop
+                        contentDescription = "$label: ${numbers.format(v)}"
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(barAreaHeight), contentAlignment = Alignment.BottomCenter) {
-                        val h = maxOf(4.dp, barAreaHeight * (v.toFloat() / max) * grow.value)
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(h)
-                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                .background(if (isTop) accent else muted),
+            } else {
+                Modifier.weight(1f)
+            }
+            Column(barModifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(22.dp), contentAlignment = Alignment.BottomCenter) {
+                    if (isTop) {
+                        Text(
+                            numbers.format(v),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppTheme.colors.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
                         )
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            labels.forEachIndexed { i, label ->
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().height(barAreaHeight), contentAlignment = Alignment.BottomCenter) {
+                    val h = maxOf(4.dp, barAreaHeight * (v.toFloat() / max) * grow.value)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(h)
+                            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                            .background(if (isTop) accent else muted),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     label,
-                    modifier = Modifier.weight(1f).wrapContentWidth(unbounded = true),
+                    modifier = Modifier.wrapContentWidth(unbounded = true),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
-                    fontWeight = if (i == highlight) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (i == highlight) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
+                    fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isTop) AppTheme.colors.textPrimary else AppTheme.colors.textTertiary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
