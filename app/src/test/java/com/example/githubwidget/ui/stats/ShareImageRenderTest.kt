@@ -18,6 +18,24 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "xxhdpi")
 class ShareImageRenderTest {
+    @Test
+    fun renderStudioPosters() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val out = File("build/share-renders").apply { mkdirs() }
+        for (template in listOf(ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE)) {
+            for (format in ShareFormat.entries) {
+                val config = ShareConfig(template = template, format = format)
+                val bitmap = ShareImage.render(context, SampleData.userData, null, WidgetDesign(), config = config)
+                assertEquals(format.width, bitmap.width)
+                assertEquals(format.height, bitmap.height)
+                File(out, "${template.name}_${format.name}.png").outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                bitmap.recycle()
+            }
+        }
+    }
+
 
     @Test
     fun renderShareImage() {

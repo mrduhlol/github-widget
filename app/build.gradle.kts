@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.githubwidget"
         minSdk = 26
         targetSdk = 34
-        versionCode = 41
-        versionName = "3.20"
+        versionCode = 42
+        versionName = "3.21"
     }
 
     // Prefer CI/env signing secrets when provided; falls back to the repo keystore
