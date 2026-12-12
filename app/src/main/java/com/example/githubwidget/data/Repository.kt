@@ -54,6 +54,7 @@ object Repository {
     /** Old installs stored the username here — keep reading it so updates stay signed in. */
     private const val PREFS = "github_widget_prefs"
     private const val KEY_USERNAME = "username"
+    private const val KEY_SAVED_ACCOUNTS = "saved_accounts"
     private const val KEY_DESIGN = "design_v3"
     private const val KEY_REFRESH_HOURS = "refresh_hours"
     private const val KEY_NUMBER_FONT = "number_font"
@@ -73,6 +74,9 @@ object Repository {
 
     private val _username = MutableStateFlow("")
     val username: StateFlow<String> = _username.asStateFlow()
+
+    private val _savedAccounts = MutableStateFlow<List<String>>(emptyList())
+    val savedAccounts: StateFlow<List<String>> = _savedAccounts.asStateFlow()
 
     private val _data = MutableStateFlow<UserData?>(null)
     val data: StateFlow<UserData?> = _data.asStateFlow()
@@ -102,6 +106,7 @@ object Repository {
         app = context.applicationContext
         val prefs = prefs()
         _username.value = prefs.getString(KEY_USERNAME, "").orEmpty()
+        _savedAccounts.value = loadSavedAccounts(prefs, _username.value)
         _design.value = WidgetDesign.fromJson(prefs.getString(KEY_DESIGN, null))
         _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
         _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
@@ -156,8 +161,13 @@ object Repository {
         val login = lookup.data.contributions.username
         val generation = synchronized(accountLock) {
             accountGeneration++
-            prefs().edit().putString(KEY_USERNAME, login).apply()
+            val updatedAccounts = addSavedAccountLocked(login)
+            prefs().edit()
+                .putString(KEY_USERNAME, login)
+                .putString(KEY_SAVED_ACCOUNTS, encodeSavedAccounts(updatedAccounts))
+                .apply()
             _username.value = login
+            _savedAccounts.value = updatedAccounts
             _data.value = lookup.data
             _avatar.value = lookup.avatar
             _refreshState.value = RefreshState.Idle
@@ -197,6 +207,43 @@ object Repository {
         }
         scope.launch { WidgetUpdater.updateAll(app) }
     }
+
+    /** Switches to another saved GitHub account by fetching its latest data and signing in. */
+    suspend fun switchAccount(username: String): Result<Lookup> {
+        val cleaned = GitHubApi.cleanUsername(username)
+        if (cleaned.equals(_username.value, ignoreCase = true) && _data.value != null) {
+            return Result.success(Lookup(_data.value!!, _avatar.value))
+        }
+        val result = lookup(cleaned)
+        result.onSuccess { signIn(it) }
+        return result
+    }
+
+    /** Removes a saved account from the quick-switcher list (does not sign out the active account). */
+    fun removeSavedAccount(username: String) {
+        synchronized(accountLock) {
+            val updated = _savedAccounts.value.filterNot { it.equals(username, ignoreCase = true) }
+            prefs().edit().putString(KEY_SAVED_ACCOUNTS, encodeSavedAccounts(updated)).apply()
+            _savedAccounts.value = updated
+        }
+    }
+
+    private fun loadSavedAccounts(prefs: android.content.SharedPreferences, current: String): List<String> {
+        val raw = prefs.getString(KEY_SAVED_ACCOUNTS, null).orEmpty()
+        val parsed = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        if (current.isNotBlank() && parsed.none { it.equals(current, ignoreCase = true) }) {
+            parsed.add(0, current)
+        }
+        return parsed.distinctBy { it.lowercase() }
+    }
+
+    private fun addSavedAccountLocked(login: String): List<String> {
+        if (login.isBlank()) return _savedAccounts.value
+        val existing = _savedAccounts.value.filterNot { it.equals(login, ignoreCase = true) }
+        return listOf(login) + existing
+    }
+
+    private fun encodeSavedAccounts(accounts: List<String>): String = accounts.joinToString(",")
 
     internal fun scheduleForSignedInAccount(schedule: () -> Unit) {
         synchronized(accountLock) {

@@ -2,8 +2,12 @@ package com.example.githubwidget.ui.stats
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -186,6 +190,64 @@ internal object ShareImage {
             else -> "THE BUILDER"
         }
         return Archetype(badge, "Shipped ${NumberFormat.getIntegerInstance().format(stats.activeDays)} days$peakNote")
+    }
+
+    /** Saves the rendered PNG, GIF, or MP4 directly to the device's Pictures or Movies gallery. */
+    suspend fun saveToGallery(
+        context: Context,
+        data: UserData,
+        avatar: Bitmap?,
+        design: WidgetDesign,
+        numberFont: NumberFont = NumberFont.SYSTEM,
+        config: ShareConfig = ShareConfig(),
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): Boolean {
+        val type = config.exportType
+        val tempFile = runCatching {
+            val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+            val out = File(dir, "gh-widgets-${System.currentTimeMillis()}.${type.ext}")
+            when (type) {
+                ExportType.PNG -> {
+                    val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont, config, 1f) }
+                    withContext(Dispatchers.IO) {
+                        out.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                        bmp.recycle()
+                    }
+                }
+                ExportType.GIF -> withContext(Dispatchers.Default) {
+                    ShareGifEncoder.encodeGif(out, config.format.width, config.format.height, onProgress = onProgress) { canvas, progress ->
+                        drawFrame(canvas, context, data, avatar, design, numberFont, config, progress)
+                    }
+                }
+                ExportType.MP4 -> withContext(Dispatchers.Default) {
+                    ShareVideoEncoder.encodeMp4(out, config.format.width, config.format.height, onProgress = onProgress) { canvas, progress ->
+                        drawFrame(canvas, context, data, avatar, design, numberFont, config, progress)
+                    }
+                }
+            }
+            out
+        }.getOrNull() ?: return false
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val isVideo = type == ExportType.MP4
+                val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "gh-widgets-${System.currentTimeMillis()}.${type.ext}")
+                    put(MediaStore.MediaColumns.MIME_TYPE, type.mimeType)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val rel = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "$rel/GH Widgets")
+                    }
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(collection, values) ?: return@runCatching false
+                resolver.openOutputStream(uri)?.use { out ->
+                    tempFile.inputStream().use { it.copyTo(out) }
+                } ?: return@runCatching false
+                true
+            }.getOrDefault(false).also { tempFile.delete() }
+        }
     }
 
     /** Renders, saves and opens the share sheet. Returns false if anything went wrong. */

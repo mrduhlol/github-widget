@@ -1,6 +1,7 @@
 package com.example.githubwidget.ui.stats
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -158,6 +160,29 @@ internal fun ShareStudioSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = AppTheme.colors.textSecondary,
                     )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (sharing) return@OutlinedButton
+                        sharing = true
+                        exportProgress = null
+                        scope.launch {
+                            val ok = ShareImage.saveToGallery(context, data, avatar, design, numberFont, config) { done, total ->
+                                exportProgress = done to total
+                            }
+                            sharing = false
+                            exportProgress = null
+                            Toast.makeText(
+                                context,
+                                if (ok) "Saved ${config.exportType.label} to gallery" else "Couldn't save file",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    enabled = !sharing,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text("Save")
                 }
                 Button(
                     onClick = {

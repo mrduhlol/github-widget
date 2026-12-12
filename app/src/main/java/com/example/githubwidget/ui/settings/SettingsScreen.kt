@@ -1,10 +1,18 @@
 package com.example.githubwidget.ui.settings
 
+import android.Manifest
+import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -47,6 +55,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,6 +94,8 @@ import com.example.githubwidget.ui.components.SecondaryButton
 import com.example.githubwidget.ui.components.WidgetPinning
 import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.ui.theme.ExpressiveMotion
+import com.example.githubwidget.wallpaper.HeatmapWallpaperService
+import com.example.githubwidget.widget.StreakReminderWorker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,7 +105,9 @@ private const val PROJECT_URL = "https://github.com/mrduhlol/github-widget"
 @Composable
 fun SettingsScreen(onChangeAccount: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val username by Repository.username.collectAsState()
+    val savedAccounts by Repository.savedAccounts.collectAsState()
     val data by Repository.data.collectAsState()
     val avatar by Repository.avatar.collectAsState()
     val refreshHours by Repository.refreshHours.collectAsState()
@@ -103,6 +116,20 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
     var showHelp by rememberSaveable { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    var switchingAccount by remember { mutableStateOf<String?>(null) }
+    var streakReminderEnabled by remember { mutableStateOf(StreakReminderWorker.isEnabled(context)) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            StreakReminderWorker.setEnabled(context, true)
+            streakReminderEnabled = true
+        } else {
+            StreakReminderWorker.setEnabled(context, false)
+            streakReminderEnabled = false
+            Toast.makeText(context, "Allow notifications to enable Streak Rescue.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val login = data?.profile?.login ?: username
     val displayName = data?.profile?.displayName ?: login
@@ -137,6 +164,14 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     icon = Icons.Rounded.Add,
                     flatIcon = true,
                     onClick = { if (!WidgetPinning.request(context)) showHelp = true },
+                )
+                Hairline()
+                NavRow(
+                    title = "Set as live wallpaper",
+                    subtitle = "OLED twinkling contribution heatmap",
+                    icon = AppIcons.Graph,
+                    flatIcon = true,
+                    onClick = { openLiveWallpaperPicker(context) },
                 )
                 Hairline()
                 NavRow(
@@ -209,6 +244,44 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                         null
                     },
                 )
+                Hairline()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Streak Rescue reminder",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AppTheme.colors.textPrimary,
+                        )
+                        Text(
+                            "9 PM nudge only if your streak is active and you have 0 commits today",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppTheme.colors.textSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = streakReminderEnabled,
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                StreakReminderWorker.setEnabled(context, false)
+                                streakReminderEnabled = false
+                            } else if (Build.VERSION.SDK_INT >= 33 &&
+                                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                StreakReminderWorker.setEnabled(context, true)
+                                streakReminderEnabled = true
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -234,7 +307,50 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                         )
                     }
                 }
-                SecondaryButton("Change GitHub username", onChangeAccount, Modifier.fillMaxWidth())
+                if (savedAccounts.size > 1) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Switch account",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AppTheme.colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        savedAccounts.forEach { account ->
+                            val isCurrent = account.equals(login, ignoreCase = true)
+                            val isSwitching = switchingAccount.equals(account, ignoreCase = true)
+                            FilterChip(
+                                selected = isCurrent,
+                                enabled = switchingAccount == null,
+                                onClick = {
+                                    if (!isCurrent) {
+                                        switchingAccount = account
+                                        scope.launch {
+                                            val result = Repository.switchAccount(account)
+                                            switchingAccount = null
+                                            result.onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Could not switch to @$account",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                label = {
+                                    Text(if (isSwitching) "Switching…" else "@$account")
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                SecondaryButton("Add or change GitHub account", onChangeAccount, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Hairline()
                 NavRow(
@@ -576,5 +692,27 @@ private fun openUrl(context: Context, url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
         // No browser installed; nothing sensible to do.
+    }
+}
+
+private fun openLiveWallpaperPicker(context: Context) {
+    val direct = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+        putExtra(
+            WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+            ComponentName(context, HeatmapWallpaperService::class.java),
+        )
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(direct)
+    } catch (_: ActivityNotFoundException) {
+        try {
+            context.startActivity(
+                Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "Live wallpapers are not supported on this device.", Toast.LENGTH_SHORT).show()
+        }
     }
 }

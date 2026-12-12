@@ -3,6 +3,7 @@ package com.example.githubwidget.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -43,11 +45,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,8 +65,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -72,27 +78,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.githubwidget.data.GitHubApi
 import com.example.githubwidget.data.Lookup
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.SampleData
-import com.example.githubwidget.design.NumberFont
+import com.example.githubwidget.data.Stats
 import com.example.githubwidget.design.WidgetDesign
-import com.example.githubwidget.design.WidgetLayout
+import com.example.githubwidget.design.WidgetStyle
 import com.example.githubwidget.ui.components.phoneContentGutter
-import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.PrimaryButton
-import com.example.githubwidget.ui.components.SecondaryButton
 import com.example.githubwidget.ui.components.WallpaperBackdrop
 import com.example.githubwidget.ui.components.WidgetPreview
 import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.ui.theme.GhTheme
-import com.example.githubwidget.ui.theme.numberFontFamily
-import com.example.githubwidget.widget.WidgetUpdater
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
@@ -108,6 +110,13 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
     var name by rememberSaveable { mutableStateOf("") }
     var lookup by remember { mutableStateOf<Lookup?>(null) }
     var acceptingLookup by remember { mutableStateOf(true) }
+    var chosenStyle by rememberSaveable { mutableStateOf<WidgetStyle?>(null) }
+    val savedDesign by Repository.design.collectAsState()
+    val design = savedDesign.withStyle(savedDesign.layout, chosenStyle ?: savedDesign.activeStyle)
+    val cycleStyle = {
+        val styles = WidgetStyle.entries
+        chosenStyle = styles[(design.activeStyle.ordinal + 1) % styles.size]
+    }
 
     // The lookup holds a bitmap and isn't saved; if it's gone (process death), ask again.
     LaunchedEffect(step, lookup) {
@@ -152,6 +161,8 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                     Step.USERNAME -> UsernameStep(
                         changingAccount = changingAccount,
                         name = name,
+                        design = design,
+                        onCycleStyle = cycleStyle,
                         onNameChange = { name = it },
                         onFound = {
                             if (acceptingLookup && step == Step.USERNAME) {
@@ -163,9 +174,15 @@ fun OnboardingScreen(changingAccount: Boolean, onDone: () -> Unit, onCancel: () 
                     Step.CONFIRM -> lookup?.let {
                         ConfirmStep(
                             lookup = it,
-                            changingAccount = changingAccount,
-                            onNotMe = { step = Step.USERNAME },
-                            onDone = onDone,
+                            design = design,
+                            onCycleStyle = cycleStyle,
+                            onConfirm = {
+                                chosenStyle?.let { style ->
+                                    Repository.updateDesign { it.withStyle(design.layout, style) }
+                                }
+                                Repository.signIn(it)
+                                onDone()
+                            },
                         )
                     } ?: Box(Modifier.fillMaxSize())
                 }
@@ -218,68 +235,79 @@ private fun StepPage(
 }
 
 @Composable
-private fun AppIntroduction() {
-    val context = LocalContext.current
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        AppIcons.Octocat,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "GH Widgets",
-                style = MaterialTheme.typography.titleLarge,
-                color = AppTheme.colors.textPrimary,
-            )
-        }
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "GitHub on your home screen",
-            style = MaterialTheme.typography.displaySmall,
-            fontFamily = numberFontFamily(context, NumberFont.SPACE_GROTESK),
-            color = AppTheme.colors.textPrimary,
-            modifier = Modifier.semantics { heading() },
+private fun PreviewHero(
+    design: WidgetDesign,
+    handle: String,
+    onCycleStyle: () -> Unit,
+    lookup: Lookup? = null,
+) {
+    val haptics = LocalHapticFeedback.current
+    val unfoldScale by animateFloatAsState(
+        targetValue = if (lookup != null || handle.isNotBlank()) 1f else 0.97f,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "previewUnfold",
+    )
+    val data = lookup?.data ?: remember(handle) {
+        SampleData.userData.copy(
+            contributions = SampleData.contributions.copy(username = handle.ifBlank { "Sample" }),
+            profile = null,
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "See your contribution graph at a glance. All you need is your GitHub username.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = AppTheme.colors.textSecondary,
-        )
-        Spacer(Modifier.height(20.dp))
-        Surface(
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                WallpaperBackdrop(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                    WidgetPreview(
-                        design = WidgetDesign(layout = WidgetLayout.CLASSIC),
-                        data = SampleData.userData,
-                        avatar = null,
-                        widthDp = 320f,
-                        heightDp = 160f,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentDescription = "Example GitHub contribution widget",
-                    )
+    }
+    Surface(
+        modifier = Modifier.graphicsLayer {
+            scaleX = unfoldScale
+            scaleY = unfoldScale
+        },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        WallpaperBackdrop(contentPadding = PaddingValues(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        if (lookup == null) {
+                            Text(
+                                "Sample",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            if (handle.isBlank()) "Example widget" else "@$handle",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AppTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCycleStyle()
+                        },
+                        modifier = Modifier.widthIn(max = 176.dp).semantics {
+                            contentDescription = "Widget style: ${design.activeStyle.label}. Next style"
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            "${design.activeStyle.label}  \u21BB",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Example widget",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppTheme.colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                WidgetPreview(
+                    design = design,
+                    data = data,
+                    avatar = lookup?.avatar,
+                    widthDp = 340f,
+                    heightDp = 170f,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -290,6 +318,8 @@ private fun AppIntroduction() {
 private fun UsernameStep(
     changingAccount: Boolean,
     name: String,
+    design: WidgetDesign,
+    onCycleStyle: () -> Unit,
     onNameChange: (String) -> Unit,
     onFound: (Lookup) -> Unit,
 ) {
@@ -322,21 +352,19 @@ private fun UsernameStep(
 
     StepPage(
         content = {
-            if (changingAccount) {
-                Text(
-                    "Change GitHub profile",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = AppTheme.colors.textPrimary,
-                    modifier = Modifier.semantics { heading() },
-                )
-            } else {
-                AppIntroduction()
-            }
-            Spacer(Modifier.height(16.dp))
+            PreviewHero(design, name, onCycleStyle)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                if (changingAccount) "Change GitHub profile" else "GitHub on your home screen",
+                style = MaterialTheme.typography.headlineMedium,
+                color = AppTheme.colors.textPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = {
-                    onNameChange(it.replace("\n", ""))
+                    onNameChange(GitHubApi.cleanUsername(it.replace("\n", "").replace("\r", "")))
                     error = null
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -344,7 +372,10 @@ private fun UsernameStep(
                 enabled = !loading,
                 isError = error != null,
                 textStyle = MaterialTheme.typography.titleLarge.copy(color = AppTheme.colors.textPrimary),
-                label = { Text("Username or profile link") },
+                label = { Text("GitHub username") },
+                prefix = {
+                    Text("github.com/", color = AppTheme.colors.textSecondary)
+                },
                 placeholder = {
                     Text("octocat", style = MaterialTheme.typography.titleLarge, color = AppTheme.colors.textSecondary)
                 },
@@ -384,6 +415,23 @@ private fun UsernameStep(
                     )
                 }
             }
+            AnimatedVisibility(
+                visible = name.isEmpty() && !changingAccount,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (probe in listOf("torvalds", "octocat")) {
+                        SuggestionChip(
+                            onClick = {
+                                error = null
+                                onNameChange(probe)
+                            },
+                            label = { Text(probe) },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Uses your public profile. No sign-in required.",
@@ -409,100 +457,90 @@ private fun UsernameStep(
 }
 
 @Composable
-private fun ConfirmStep(lookup: Lookup, changingAccount: Boolean, onNotMe: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val design by Repository.design.collectAsState()
-    val hasWidget = remember { WidgetUpdater.hasWidgets(context) }
-
+private fun ConfirmStep(
+    lookup: Lookup,
+    design: WidgetDesign,
+    onCycleStyle: () -> Unit,
+    onConfirm: () -> Unit,
+) {
     val login = lookup.data.contributions.username
     val displayName = lookup.data.profile?.displayName ?: login
-    val total = lookup.data.contributions.totalLastYear
-    val totalText = NumberFormat.getIntegerInstance().format(total)
-
-    fun finish() {
-        Repository.signIn(lookup)
-        onDone()
-    }
+    val stats = remember(lookup.data.contributions) { Stats.from(lookup.data.contributions) }
+    val numbers = NumberFormat.getIntegerInstance()
 
     StepPage(
         content = {
-            Spacer(Modifier.height(16.dp))
+            PreviewHero(design, login, onCycleStyle, lookup)
+            Spacer(Modifier.height(18.dp))
             Text(
                 "Confirm your GitHub profile",
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppTheme.colors.textPrimary,
                 modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (changingAccount || hasWidget) "Check that this is the profile you want to follow."
-                else "Confirm your profile, then choose a widget to add.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = AppTheme.colors.textSecondary,
-            )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(lookup.avatar, displayName, 56.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            displayName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = AppTheme.colors.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (displayName != login) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(lookup.avatar, displayName, 52.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 "@$login",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AppTheme.colors.textSecondary,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = AppTheme.colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (displayName != login) {
+                                Text(
+                                    displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AppTheme.colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            if (total == 1) "1 contribution in the last year" else "$totalText contributions in the last year",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TelemetryCell("YEAR", numbers.format(stats.total), Modifier.weight(1f))
+                        TelemetryCell("STREAK", "${numbers.format(stats.currentStreak)}d", Modifier.weight(1f))
+                        TelemetryCell("PEAK", numbers.format(stats.bestDay?.count ?: 0), Modifier.weight(1f))
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            WallpaperBackdrop {
-                WidgetPreview(
-                    design = design,
-                    data = lookup.data,
-                    avatar = lookup.avatar,
-                    widthDp = 340f,
-                    heightDp = 170f,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                when {
-                    changingAccount -> "Your widget will switch to this account."
-                    hasWidget -> "Your widget will show this graph right away."
-                    else -> "This is how your widget will look. You can change its style later."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppTheme.colors.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
         },
         actions = {
-            PrimaryButton(if (changingAccount || hasWidget) "Use this profile" else "Choose a widget", ::finish)
-            Spacer(Modifier.height(10.dp))
-            SecondaryButton("Choose another profile", onNotMe, Modifier.fillMaxWidth())
+            PrimaryButton("Use @$login", onConfirm)
         },
     )
+}
+
+@Composable
+private fun TelemetryCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = AppTheme.colors.textSecondary,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
