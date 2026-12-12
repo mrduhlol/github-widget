@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
@@ -89,22 +88,34 @@ internal object StreakWidgetPainter {
                 centerY - (text.ascent() + text.descent()) / 2f, text)
         }
 
-        val headerY = area.top + dp(if (compact) 5f else 8f)
-        val mark = if (compact) 10f else 15f
-        val headerInset = dp(mark + 7f)
-        ProfileIcons.draw(canvas, "https://github.com", area.left + dp(mark / 2f), headerY, dp(mark), MUTED)
-        caption(if (compact) "Streak" else "GitHub streak", area.left + headerInset, headerY,
-            area.width() - headerInset - dp(28f), if (compact) 9f else 12f, MUTED)
+        // Keep the header and footer inside the content area even on short widgets.
+        val inset = minOf(dp(if (compact) 2f else 3f), area.width() / 4f, area.height() / 4f)
+        val left = area.left + inset
+        val right = area.right - inset
+        val contentWidth = (right - left).coerceAtLeast(0f)
+        val markSize = minOf(dp(if (compact) 10f else 15f), area.height() / 4f, contentWidth)
+        val headerSize = if (compact) 9f else 12f
+        val footerSize = if (compact) 8.5f else 11f
+        text.textSize = dp(headerSize)
+        val headerHeight = maxOf(markSize, text.fontMetrics.run { descent - ascent })
+        text.textSize = dp(footerSize)
+        val footerHeight = maxOf(dp(if (compact) 4f else 5f), text.fontMetrics.run { descent - ascent })
+        val headerY = area.top + inset + headerHeight / 2f
+        val footerY = area.bottom - inset - footerHeight / 2f
+        ProfileIcons.draw(canvas, "https://github.com", left + markSize / 2f, headerY, markSize, MUTED)
+        val headerInset = markSize + dp(if (compact) 4f else 7f)
+        caption(if (compact) "Streak" else "GitHub streak", left + headerInset, headerY,
+            (contentWidth - headerInset).coerceAtLeast(0f), headerSize, MUTED)
 
-        val footerY = area.bottom - dp(if (compact) 4f else 8f)
-        val dividerY = footerY - dp(if (compact) 8f else 14f)
-        val numberTop = headerY + dp(if (compact) 6f else 15f)
-        val numberBottom = dividerY - dp(if (compact) 2f else 7f)
+        val gap = dp(if (compact) 2f else 5f)
+        val dividerY = footerY - footerHeight / 2f - gap
+        val numberTop = headerY + headerHeight / 2f + gap
+        val numberBottom = dividerY - if (compact) 0f else gap
         val numberHeight = numberBottom - numberTop
         val digits = snapshot.count?.let {
             NumberFormat.getIntegerInstance().format(it) + if (snapshot.lowerBound) "+" else ""
-        } ?: "—"
-        if (numberHeight > 0f) {
+        } ?: "?"
+        if (numberHeight > 0f && contentWidth > 0f) {
             val preferredSize = when {
                 compact -> 35f
                 wide -> 82f
@@ -112,53 +123,60 @@ internal object StreakWidgetPainter {
                 tall -> 90f
                 else -> 67f
             }
-            val numberWidth = area.width() - dp(if (compact) 26f else if (snapshot.count != null) 43f else 6f)
             val number = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = NumberFont.typeface(context, if (font == NumberFont.DOT_MATRIX) NumberFont.SYSTEM else font, 700)
                 color = Color.WHITE
                 textSize = dp(preferredSize)
             }
-            val bounds = Rect()
-            number.getTextBounds(digits, 0, digits.length, bounds)
-            if (bounds.width() > 0 && bounds.height() > 0 && numberWidth > 0f) {
-                number.textSize *= minOf(1f, numberWidth / bounds.width(), numberHeight / bounds.height())
-                number.getTextBounds(digits, 0, digits.length, bounds)
-                val baseline = (numberTop + numberBottom) / 2f - bounds.exactCenterY()
-                val x = area.left + dp(1f)
-                canvas.drawText(digits, x - bounds.left, baseline, number)
-
-                if (snapshot.count != null && !compact) {
-                    val unitX = x + bounds.width() + dp(10f)
-                    caption(if (snapshot.count == 1) "day" else "days", unitX,
-                        baseline + bounds.bottom - dp(6f), area.right - unitX, 13f, MUTED)
+            val unit = if (snapshot.count == 1) "day" else "days"
+            text.textSize = dp(13f)
+            val unitWidth = if (snapshot.count != null && !compact) text.measureText(unit) else 0f
+            val unitGap = if (unitWidth > 0f) dp(6f) else 0f
+            val numberWidth = (contentWidth - unitWidth - unitGap).coerceAtLeast(0f)
+            val metrics = number.fontMetrics
+            val measuredWidth = number.measureText(digits)
+            val measuredHeight = metrics.descent - metrics.ascent
+            if (measuredWidth > 0f && measuredHeight > 0f && numberWidth > 0f) {
+                number.textSize *= minOf(1f, numberWidth / measuredWidth, numberHeight / measuredHeight)
+                val numberMetrics = number.fontMetrics
+                val baseline = (numberTop + numberBottom - numberMetrics.ascent - numberMetrics.descent) / 2f
+                canvas.drawText(digits, left, baseline, number)
+                if (unitWidth > 0f && numberHeight >= text.fontMetrics.run { descent - ascent }) {
+                    val unitX = left + number.measureText(digits) + unitGap
+                    val unitMetrics = text.fontMetrics
+                    val unitCenter = (baseline + numberMetrics.descent -
+                        (unitMetrics.descent - unitMetrics.ascent) / 2f)
+                        .coerceIn(numberTop + (unitMetrics.descent - unitMetrics.ascent) / 2f,
+                            numberBottom - (unitMetrics.descent - unitMetrics.ascent) / 2f)
+                    caption(unit, unitX, unitCenter, (right - unitX).coerceAtLeast(0f), 13f, MUTED)
                 }
             }
         }
 
-        if (!compact) {
+        if (!compact && dividerY >= numberTop && dividerY <= area.bottom) {
             ink.color = BORDER
             ink.strokeWidth = dp(.75f)
-            canvas.drawLine(area.left, dividerY, area.right, dividerY, ink)
+            canvas.drawLine(left, dividerY, right, dividerY, ink)
         }
         val status = when (snapshot.state) {
             State.ACTIVE -> "Active today"
             State.PENDING -> if (compact) "Pending" else "No activity today"
             State.BROKEN -> "Streak ended"
             State.ZERO -> "No streak yet"
-            State.CHECKING -> "Checking…"
+            State.CHECKING -> "Checking?"
             State.FAILED -> "Update failed"
             State.SETUP -> "Set up GitHub"
         }
         ink.color = accent
-        val dot = dp(if (compact) 2f else 2.5f)
-        canvas.drawCircle(area.left + dot, footerY, dot, ink)
+        val dot = minOf(dp(if (compact) 2f else 2.5f), contentWidth / 2f)
+        canvas.drawCircle(left + dot, footerY, dot, ink)
         val statusInset = dp(if (compact) 9f else 12f)
         val footer = if (compact && snapshot.count != null) {
             val unit = if (snapshot.count == 1) "day" else "days"
-            "$unit · $status"
+            "$unit ? $status"
         } else status
-        caption(footer, area.left + statusInset, footerY, area.width() - statusInset,
-            if (compact) 8.5f else 11f, if (snapshot.state == State.ACTIVE) ACTIVE else MUTED)
+        caption(footer, left + statusInset, footerY, (contentWidth - statusInset).coerceAtLeast(0f),
+            footerSize, if (snapshot.state == State.ACTIVE) ACTIVE else MUTED)
         canvas.restoreToCount(clip)
     }
 

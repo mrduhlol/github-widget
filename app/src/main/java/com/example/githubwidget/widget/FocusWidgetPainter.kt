@@ -145,16 +145,17 @@ internal object FocusWidgetPainter {
             val count = nf.format(total)
             val targetLabel = nf.format(target)
             val wide = r.width() >= dp(210f) && r.width() >= r.height() * 1.35f
-            val header = r.top + dp(12f)
+            val headerCenter = r.top + dp(8.5f)
             val badge = if (total >= target) "GOAL MET" else percent
             val badgePaint = paint(9f, colors.textPrimary, numeric = true)
             val badgeWidth = badgePaint.measureText(badge) + dp(14f)
             val badgeLeft = r.right - badgeWidth
             if (badgeLeft > r.left) {
                 chip(RectF(badgeLeft, r.top, r.right, r.top + dp(17f)), 9f, accented = true)
-                c.drawText(badge, badgeLeft + dp(7f), header, badgePaint)
+                c.drawText(badge, badgeLeft + dp(7f), badgePaint.centerBaseline(headerCenter), badgePaint)
             }
             val title = paint(10f, colors.textSecondary, numeric = true)
+            val header = title.centerBaseline(headerCenter)
             val titleText = "WEEKLY GOAL"
             val tracking = dp(1.1f)
             val trackedWidth = titleText.sumOf { title.measureText(it.toString()).toDouble() }.toFloat() +
@@ -179,10 +180,10 @@ internal object FocusWidgetPainter {
             val datePaint = paint(10f, colors.textSecondary)
             val dateLeft = badgeLeft - dp(9f) - datePaint.measureText(dateLabel)
             if (r.width() >= dp(210f) && dateLeft >= r.left + trackedWidth + dp(8f)) {
-                c.drawText(dateLabel, dateLeft, header, datePaint)
+                c.drawText(dateLabel, dateLeft, datePaint.centerBaseline(headerCenter), datePaint)
             }
             if (r.height() < dp(62f)) {
-                goalReading(RectF(r.left, header + dp(2f), r.right, r.bottom), count, targetLabel)
+                goalReading(RectF(r.left, r.top + dp(19f), r.right, r.bottom), count, targetLabel)
                 return
             }
             val body = RectF(r.left, r.top + dp(20f), r.right, r.bottom - dp(17f))
@@ -190,7 +191,7 @@ internal object FocusWidgetPainter {
             if (d.layout != WidgetLayout.WEEKLY_GOAL_METER && (wide || d.layout != WidgetLayout.WEEKLY_GOAL)) {
                 val reading = RectF(body)
                 if (wide) {
-                    reading.right = body.left + body.width() * .47f
+                    reading.right = body.centerX() - dp(4f)
                     visual.left = reading.right + dp(8f)
                 } else {
                     reading.bottom = body.top + body.height() * .39f
@@ -205,15 +206,19 @@ internal object FocusWidgetPainter {
                 else -> goalArc(visual, progress, if (wide) percent else count,
                     if (wide) "of goal" else "of $targetLabel")
             }
+            val footerBaseline = paint(10f).centerBaseline(r.bottom - dp(7f))
             val remaining = 6 - dayIndex
             val status = if (total >= target) "Goal met" else "${nf.format(target - total)} to go"
-            line(status, r.left, r.bottom - dp(2f), r.width() * .56f, 10f,
+            line(status, r.left, footerBaseline, if (r.width() >= dp(106f)) r.width() * .56f else r.width(), 10f,
                 if (total >= target) colors.textPrimary else colors.textSecondary)
             if (r.width() >= dp(106f)) {
                 val caption = when (remaining) { 0 -> "Ends today"; 1 -> "1 day left"; else -> "$remaining days left" }
-                goalEnd(caption, r.right, r.bottom - dp(2f), colors.textSecondary, r.width() * .44f)
+                goalEnd(caption, r.right, footerBaseline, colors.textSecondary, r.width() * .44f)
             }
         }
+
+        private fun Paint.lineHeight() = descent() - ascent()
+        private fun Paint.centerBaseline(y: Float) = y - (ascent() + descent()) / 2
 
         private fun goalEnd(value: String, right: Float, baseline: Float, color: Int, width: Float) {
             val p = paint(10f, color)
@@ -222,23 +227,28 @@ internal object FocusWidgetPainter {
         }
 
         private fun goalReading(area: RectF, count: String, target: String) {
+            if (area.isEmpty) return
             val size = (area.height() / s * .47f).coerceIn(14f, 38f)
-            val label = area.height() >= dp(43f)
-            val baseline = area.centerY() + dp(if (label) 2f else size * .34f)
             val valuePaint = paint(size, colors.textPrimary, numeric = true)
             val targetPaint = paint(size * .53f, colors.textSecondary)
             val suffix = "/ $target"
-            val gap = dp(5f)
-            val suffixWidth = targetPaint.measureText(suffix)
-            val available = area.width() - suffixWidth - gap
-            if (available > 0f) {
-                valuePaint.textSize *= minOf(1f, available / valuePaint.measureText(count))
-                val countWidth = valuePaint.measureText(count)
-                val left = area.centerX() - (countWidth + gap + suffixWidth) / 2
-                c.drawText(count, left, baseline, valuePaint)
-                c.drawText(suffix, left + countWidth + gap, baseline, targetPaint)
-            }
-            if (label) line("Contributions", area.left, baseline + dp(14f), area.width(), 10f, colors.textSecondary, center = true)
+            val gap = min(dp(5f), area.width() * .05f)
+            val caption = paint(10f, colors.textSecondary)
+            val captionHeight = if (area.height() >= dp(43f)) caption.lineHeight() + dp(2f) else 0f
+            val scale = minOf(1f, (area.width() - gap) /
+                (valuePaint.measureText(count) + targetPaint.measureText(suffix)),
+                (area.height() - captionHeight) / maxOf(valuePaint.lineHeight(), targetPaint.lineHeight()))
+            valuePaint.textSize *= scale
+            targetPaint.textSize *= scale
+            val ascent = min(valuePaint.ascent(), targetPaint.ascent())
+            val descent = maxOf(valuePaint.descent(), targetPaint.descent())
+            val baseline = area.centerY() - (ascent + descent + captionHeight) / 2
+            val countWidth = valuePaint.measureText(count)
+            val left = area.centerX() - (countWidth + gap + targetPaint.measureText(suffix)) / 2
+            c.drawText(count, left, baseline, valuePaint)
+            c.drawText(suffix, left + countWidth + gap, baseline, targetPaint)
+            if (captionHeight > 0f) line("Contributions", area.left,
+                baseline + descent + dp(2f) - caption.ascent(), area.width(), 10f, colors.textSecondary, center = true)
         }
 
         private fun tint(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
@@ -260,10 +270,13 @@ internal object FocusWidgetPainter {
         }
 
         private fun goalArc(area: RectF, progress: Float, amount: String, label: String) {
-            val diameter = min(area.width(), area.height()) - dp(14f)
+            // The 270-degree sweep ends at 45 degrees below the horizontal.
+            val lowerExtent = .70710677f
+            val diameter = min(area.width() - dp(14f), (area.height() - dp(14f)) * 2 / (1 + lowerExtent))
             if (diameter <= dp(8f)) return
-            val ring = RectF(area.centerX() - diameter / 2, area.centerY() - diameter / 2,
-                area.centerX() + diameter / 2, area.centerY() + diameter / 2)
+            val radius = diameter / 2
+            val cy = area.centerY() + radius * (1 - lowerExtent) / 2
+            val ring = RectF(area.centerX() - radius, cy - radius, area.centerX() + radius, cy + radius)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
@@ -293,16 +306,21 @@ internal object FocusWidgetPainter {
             }
             val size = (diameter / s * .28f).coerceIn(8f, 32f)
             val hasLabel = diameter >= dp(49f)
-            val inset = stroke + dp(1f)
-            line(amount, ring.left + inset, ring.centerY() + dp(if (hasLabel) 2f else size * .34f),
-                ring.width() - 2 * inset, size, colors.textPrimary, true, true)
-            if (hasLabel) line(label, ring.left + inset, ring.centerY() + dp(15f),
-                ring.width() - 2 * inset, 9f, colors.textSecondary, center = true)
+            val width = (diameter - stroke) * .70f
+            val number = paint(size, colors.textPrimary, numeric = true)
+            number.textSize *= minOf(1f, width / number.measureText(amount))
+            val caption = paint(9f, colors.textSecondary)
+            val captionHeight = if (hasLabel) caption.lineHeight() else 0f
+            val baseline = number.centerBaseline(ring.centerY() - captionHeight / 2)
+            c.drawText(amount, ring.centerX() - number.measureText(amount) / 2, baseline, number)
+            if (hasLabel) line(label, ring.centerX() - width / 2, baseline + number.descent() - caption.ascent(),
+                width, 9f, colors.textSecondary, center = true)
         }
 
         private fun goalMeter(area: RectF, count: String, target: String, progress: Float, wide: Boolean) {
             val caption = area.height() >= dp(50f)
-            val bottom = area.bottom - dp(if (caption) 13f else 2f)
+            val axisPaint = paint(10f)
+            val bottom = area.bottom - if (caption) axisPaint.lineHeight() + dp(2f) else dp(2f)
             val barHeight = min(dp(15f), area.height() * .22f)
             val barTop = bottom - barHeight
             goalReading(RectF(area.left, area.top, area.right, barTop - dp(3f)), count, target)
@@ -329,8 +347,8 @@ internal object FocusWidgetPainter {
                 }
             }
             if (caption) {
-                line("0", area.left, area.bottom, area.width() / 4, 10f, colors.textSecondary)
-                goalEnd(target, area.right, area.bottom, colors.textSecondary, area.width() * .5f)
+                line("0", area.left, area.bottom - axisPaint.descent(), area.width() / 4, 10f, colors.textSecondary)
+                goalEnd(target, area.right, area.bottom - axisPaint.descent(), colors.textSecondary, area.width() * .5f)
             }
         }
 
@@ -338,8 +356,11 @@ internal object FocusWidgetPainter {
             val column = area.width() / 7
             val captionSize = if (column >= dp(22f)) 10f else 8f
             val showCounts = area.height() >= dp(40f)
-            val barTop = area.top + dp(if (showCounts) 13f else 1f)
-            val barBottom = area.bottom - dp(11f)
+            val axisPaint = paint(captionSize)
+            val labelBand = axisPaint.lineHeight() + dp(2f)
+            val barTop = area.top + if (showCounts) labelBand else dp(1f)
+            val showDays = area.height() >= labelBand + dp(6f)
+            val barBottom = area.bottom - if (showDays) labelBand else dp(1f)
             val barHeight = barBottom - barTop
             if (barHeight < dp(5f)) return
             val dailyTarget = target / 7f
@@ -352,7 +373,7 @@ internal object FocusWidgetPainter {
                 val count = days.getOrNull(index)
                 val textColor = if (index == days.lastIndex) colors.accent else colors.textSecondary
                 if (showCounts) {
-                    line(count?.let(nf::format) ?: "–", x, barTop - dp(3f),
+                    line(count?.let(nf::format) ?: "–", x, area.top - axisPaint.ascent(),
                         column, captionSize, textColor, center = true)
                 }
                 val radius = half
@@ -377,7 +398,7 @@ internal object FocusWidgetPainter {
                 }
                 val day = DayOfWeek.of(index + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
                 val label = if (column >= dp(22f)) day else day.take(2)
-                line(label, x, area.bottom - dp(1f), column, captionSize, textColor, center = true)
+                if (showDays) line(label, x, area.bottom - axisPaint.descent(), column, captionSize, textColor, center = true)
             }
             val guide = barBottom - barHeight * dailyTarget / peak
             p.shader = null
@@ -388,11 +409,12 @@ internal object FocusWidgetPainter {
         }
 
         private fun goalAscent(area: RectF, progress: Float) {
-            val left = area.left + dp(5f)
-            val right = area.right - dp(5f)
-            val bottom = area.bottom - dp(5f)
-            val top = area.top + dp(5f)
-            if (right <= left || bottom <= top) return
+            if (area.isEmpty) return
+            val markerRadius = minOf(dp(5f), area.height() / 4, area.width() / 4)
+            val left = area.left + markerRadius
+            val right = area.right - markerRadius
+            val bottom = area.bottom - markerRadius
+            val top = area.top + markerRadius
             val stepWidth = (right - left) / 4
             val stepHeight = (bottom - top) / 4
             fun climb(position: Float): Path = Path().apply {
@@ -442,11 +464,11 @@ internal object FocusWidgetPainter {
             }
             p.style = Paint.Style.FILL
             p.color = tint(colors.accent, 55)
-            c.drawCircle(x, y, dp(5f), p)
+            c.drawCircle(x, y, markerRadius, p)
             p.color = colors.accent
-            c.drawCircle(x, y, dp(3.2f), p)
+            c.drawCircle(x, y, markerRadius * .64f, p)
             p.color = colors.textPrimary
-            c.drawCircle(x, y, dp(1.35f), p)
+            c.drawCircle(x, y, markerRadius * .27f, p)
         }
 
         fun profile() {

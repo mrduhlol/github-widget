@@ -3,6 +3,7 @@ package com.example.githubwidget.widget
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.data.Day
@@ -47,35 +48,49 @@ object GraphPainter {
         return date.minusDays(offset.toLong())
     }
 
+    private const val ROWS = 7
+    private const val REPLAY_EXPANSION = 0.18f
+    private const val REPLAY_LIFT = 0.14f
+    private const val GLOW_EXPANSION = 0.12f
+    private val stride = 1.0 + GAP
+
+    private fun span(cells: Int) = 1.0 + (cells - 1) * stride
+
     /** Cell size that fits 7 rows into [height]. */
-    fun cellForHeight(height: Float) = height / (7 + 6 * GAP)
+    fun cellForHeight(height: Float) = (height / span(ROWS)).toFloat()
 
     /** How many weeks of cells of size [cell] fit across [width]. */
     fun weeksForWidth(width: Float, cell: Float) =
-        ((width + cell * GAP) / (cell * (1 + GAP))).toInt().coerceIn(1, 53)
+        weeksForWidth(width.toDouble(), cell.toDouble())
 
-    /** Draws into [area]; returns the rect the grid actually occupies. */
+    private fun weeksForWidth(width: Double, cell: Double) =
+        (1.0 + (width / cell - 1.0) / stride).toInt().coerceIn(1, 53)
+
+    /** Draws into [area] and returns the bounds of the grid and its label band. */
     fun draw(canvas: Canvas, area: RectF, days: List<Day>, spec: Spec): RectF {
-        val labelH = if (spec.monthLabelPaint != null) spec.monthLabelHeightPx else 0f
-        val gridH = area.height() - labelH
-        if (area.width() <= 0f || gridH <= 0f) return RectF(area.left, area.top, area.left, area.top)
-        var cell = cellForHeight(gridH)
-        val weeks: Int
-        if (spec.weeks != null) {
-            weeks = spec.weeks.coerceIn(1, 53)
-            cell = minOf(cell, area.width() / (weeks + (weeks - 1) * GAP))
-        } else {
-            cell = minOf(cell, spec.maxCellPx)
-            weeks = weeksForWidth(area.width(), cell)
-            // Stretch slightly so the grid fills the width edge to edge.
-            cell = minOf(cellForHeight(gridH), area.width() / (weeks + (weeks - 1) * GAP))
-        }
-        val gap = cell * GAP
-        val gridW = weeks * cell + (weeks - 1) * gap
-        val totalH = labelH + 7 * cell + 6 * gap
-        val left = area.left + (area.width() - gridW) / 2f
-        val top = area.top + (area.height() - totalH) / 2f
+        val labelH = if (spec.monthLabelPaint != null) spec.monthLabelHeightPx.coerceAtLeast(0f) else 0f
+        val width = area.right.toDouble() - area.left
+        val height = area.bottom.toDouble() - area.top - labelH
+        if (width <= 0.0 || height <= 0.0) return RectF(area.left, area.top, area.left, area.top)
+
+        val heightFit = height / span(ROWS)
+        val weeks = spec.weeks?.coerceIn(1, 53)
+            ?: weeksForWidth(width, minOf(heightFit, spec.maxCellPx.toDouble()))
+        val widthFit = width / span(weeks)
+        val cellSize = minOf(heightFit, widthFit)
+        val cell = cellSize.toFloat()
+        val pitch = cellSize * stride
+        val insetX = if (widthFit <= heightFit) 0.0 else (width - cellSize * span(weeks)) / 2
+        val insetY = if (heightFit <= widthFit) 0.0 else (height - cellSize * span(ROWS)) / 2
+        val left = area.left + insetX
+        val right = area.right - insetX
+        val top = area.top + insetY
+        val bottom = area.bottom - insetY
         val gridTop = top + labelH
+        val labelPaint = spec.monthLabelPaint?.let {
+            if (it.textAlign == Paint.Align.LEFT) it else Paint(it).apply { textAlign = Paint.Align.LEFT }
+        }
+        val labelBounds = Rect()
 
         val byDate = HashMap<LocalDate, Day>(days.size * 2)
         days.forEach { byDate[it.date] = it }
@@ -86,41 +101,56 @@ object GraphPainter {
         val rect = RectF()
 
         val replayTime = spec.replayElapsedMs ?: -1L
+        val replayActive = replayTime in 0 until REPLAY_DURATION_MS
         val waveWidth = maxOf(1.2, weeks * 0.077)
         val margin = waveWidth * 3
         val waveHead = -margin + (weeks + 2 * margin + 2) * replayTime / REPLAY_DURATION_MS
+        val replayOverhang = if (replayActive) cell * (REPLAY_LIFT + REPLAY_EXPANSION / 2f) else 0f
+        val glowOverhang = if (spec.cellGlow != null) cell * GLOW_EXPANSION / 2f else 0f
+        val labelBottom = gridTop - replayOverhang - glowOverhang
+        val baseline = labelPaint?.fontMetrics?.let {
+            ((top + labelBottom - it.top - it.bottom) / 2.0).toFloat()
+        }
 
         var lastLabelEnd = -Float.MAX_VALUE
         var prevMonth = -1
         for (col in 0 until weeks) {
             val colStart = firstWeek.plusWeeks(col.toLong())
-            val x = left + col * (cell + gap)
+            val columnLeft = left + col * pitch
+            val x = columnLeft.toFloat()
+            val cellRight = (if (col == weeks - 1) right else columnLeft + cellSize).toFloat()
 
-            spec.monthLabelPaint?.let { p ->
+            if (labelPaint != null && baseline != null && labelH > 0f) {
                 // Like GitHub: label the first week that starts in a new month.
                 val month = colStart.monthValue
                 if (month != prevMonth) {
                     if (prevMonth != -1 || colStart.dayOfMonth <= 7) {
                         val label = colStart.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
-                        val w = p.measureText(label)
-                        if (x > lastLabelEnd + cell && x + w <= left + gridW + cell) {
-                            canvas.drawText(label, x, top + labelH * 0.66f, p)
-                            lastLabelEnd = x + w
+                        labelPaint.getTextBounds(label, 0, label.length, labelBounds)
+                        val labelLeft = x + minOf(0, labelBounds.left)
+                        val labelRight = x + maxOf(labelPaint.measureText(label), labelBounds.right.toFloat())
+                        if (labelLeft >= area.left && labelRight <= area.right &&
+                            labelLeft >= lastLabelEnd + cell &&
+                            baseline + labelBounds.top >= top && baseline + labelBounds.bottom <= labelBottom
+                        ) {
+                            canvas.drawText(label, x, baseline, labelPaint)
+                            lastLabelEnd = labelRight
                         }
                     }
                     prevMonth = month
                 }
             }
 
-            for (row in 0..6) {
+            for (row in 0 until ROWS) {
                 val date = colStart.plusDays(row.toLong())
                 if (date.isAfter(today)) break
                 val level = (byDate[date]?.level ?: 0).coerceIn(0, 4)
-                val y = gridTop + row * (cell + gap)
-                rect.set(x, y, x + cell, y + cell)
+                val rowTop = gridTop + row * pitch
+                val cellBottom = if (row == ROWS - 1) bottom else rowTop + cellSize
+                rect.set(x, rowTop.toFloat(), cellRight, cellBottom.toFloat())
                 var displayLevel = level
                 var displayRadius = radius
-                if (replayTime in 0 until REPLAY_DURATION_MS) {
+                if (replayActive) {
                     val distance = (col + row * 0.36 - waveHead) / waveWidth
                     val energy = exp(-distance * distance * 0.62)
                     val phase = (col * 7 + row) * 2.39996
@@ -128,10 +158,10 @@ object GraphPainter {
                     displayLevel = (level + (energy * 4 + sparkle).roundToInt()).coerceAtMost(4)
                     if (energy > 0.08) {
                         val lift = energy.toFloat()
-                        val scale = 1f + 0.18f * lift
+                        val scale = 1f + REPLAY_EXPANSION * lift
                         val inset = cell * (1f - scale) / 2f
                         rect.inset(inset, inset)
-                        rect.offset(0f, -0.14f * cell * lift)
+                        rect.offset(0f, -REPLAY_LIFT * cell * lift)
                         displayRadius *= scale
                     }
                 }
@@ -139,7 +169,7 @@ object GraphPainter {
                 val glow = spec.cellGlow?.invoke(col, row, weeks, level)?.coerceIn(0f, 1f) ?: 0f
                 if (glow > 0.01f) {
                     color = ColorUtils.blendARGB(color, spec.cellGlowColor, glow * 0.58f)
-                    val scale = 1f + 0.12f * glow
+                    val scale = 1f + GLOW_EXPANSION * glow
                     val inset = cell * (1f - scale) / 2f
                     rect.inset(inset, inset)
                     displayRadius *= scale
@@ -148,6 +178,6 @@ object GraphPainter {
                 canvas.drawRoundRect(rect, displayRadius, displayRadius, fill)
             }
         }
-        return RectF(left, top, left + gridW, top + totalH)
+        return RectF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
     }
 }
