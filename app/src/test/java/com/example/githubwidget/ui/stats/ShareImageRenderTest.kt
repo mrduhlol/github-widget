@@ -22,10 +22,7 @@ class ShareImageRenderTest {
     fun renderStudioPosters() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val out = File("build/share-renders").apply { mkdirs() }
-        for (template in listOf(
-            ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
-            ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE,
-        )) {
+        for (template in ShareTemplate.entries) {
             for (format in ShareFormat.entries) {
                 val config = ShareConfig(template = template, format = format)
                 val bitmap = ShareImage.render(context, SampleData.userData, null, WidgetDesign(), config = config)
@@ -39,6 +36,40 @@ class ShareImageRenderTest {
         }
     }
 
+
+    @Test
+    fun longLabelsStayInsideTheirColumns() {
+        val paint = android.text.TextPaint().apply { textSize = 32f; letterSpacing = .08f }
+        for (width in listOf(0f, 100f, 320f, 640f)) {
+            val label = ShareImage.ellipsize("Wide Name ".repeat(10), paint, width)
+            org.junit.Assert.assertTrue(paint.measureText(label) <= width)
+        }
+    }
+
+    @Test
+    fun renderLongNamesAndOptionalSections() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val out = File("build/share-renders").apply { mkdirs() }
+        val sample = SampleData.userData
+        val data = sample.copy(
+            profile = com.example.githubwidget.data.Profile("w".repeat(39), "Wide Name ".repeat(10), ""),
+            contributions = sample.contributions.copy(totalLastYear = 123456789),
+        )
+        for (template in ShareTemplate.entries) {
+            for (format in ShareFormat.entries) {
+                val config = ShareConfig(
+                    template = template, format = format, showStatsStrip = false,
+                    showArchetype = false, showBranding = format != ShareFormat.STORY,
+                    showProfile = format != ShareFormat.WIDE, showPeakCallout = format != ShareFormat.SQUARE,
+                )
+                val bmp = ShareImage.render(ctx, data, null, WidgetDesign(), config = config)
+                File(out, "edge_${template.name}_${format.name}.png").outputStream().use {
+                    check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                bmp.recycle()
+            }
+        }
+    }
 
     @Test
     fun renderShareImage() {
@@ -56,10 +87,7 @@ class ShareImageRenderTest {
     fun renderDotAnimations() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         for (anim in DotAnimation.entries) {
-            for (template in listOf(
-                ShareTemplate.EDITORIAL_DARK, ShareTemplate.STORY_RIBBON, ShareTemplate.VINYL,
-                ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
-            )) {
+            for (template in ShareTemplate.entries) {
                 val cfg = ShareConfig(
                     template = template,
                     format = if (template == ShareTemplate.STORY_RIBBON) ShareFormat.STORY else ShareFormat.WIDE,
