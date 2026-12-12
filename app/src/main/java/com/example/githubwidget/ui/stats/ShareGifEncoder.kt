@@ -33,7 +33,6 @@ internal object ShareGifEncoder {
         val bitmap = Bitmap.createBitmap(gifWidth, gifHeight, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
-            canvas.scale(gifWidth.toFloat() / width, gifHeight.toFloat() / height)
             val frameDuration = 100.0 / fps.coerceAtMost(100)
             outputFile.outputStream().buffered().use { output ->
                 output.writeHeader(gifWidth, gifHeight)

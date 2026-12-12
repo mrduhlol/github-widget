@@ -22,6 +22,7 @@ import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.data.Stats
 import com.example.githubwidget.data.UserData
 import com.example.githubwidget.design.Background
+import com.example.githubwidget.design.CellShape
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.Palettes
 import com.example.githubwidget.design.WidgetDesign
@@ -37,6 +38,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 enum class ShareTemplate(val label: String) {
+    STORY_RIBBON("Story Ribbon"),
     EDITORIAL_DARK("Editorial"),
     NOTHING_OS("Nothing OS"),
     LINEAR_AMOLED("Linear AMOLED"),
@@ -64,11 +66,21 @@ enum class ExportType(val label: String, val mimeType: String, val ext: String) 
     MP4("MP4", "video/mp4", "mp4"),
 }
 
+enum class TwinkleSpeed(val label: String, val cycles: Float) {
+    OFF("Off", 0f),
+    SLOW("Slow", 1f),
+    MEDIUM("Medium", 2f),
+    FAST("Fast", 4f),
+}
+
 data class ShareConfig(
     val template: ShareTemplate = ShareTemplate.EDITORIAL_DARK,
     val format: ShareFormat = ShareFormat.POST,
     val headline: ShareHeadline = ShareHeadline.TOTAL,
     val exportType: ExportType = ExportType.PNG,
+    val numberFont: NumberFont? = null,
+    val cellShape: CellShape? = null,
+    val twinkleSpeed: TwinkleSpeed = TwinkleSpeed.MEDIUM,
     val showProfile: Boolean = true,
     val showArchetype: Boolean = true,
     val showPeakCallout: Boolean = true,
@@ -210,22 +222,27 @@ internal object ShareImage {
         numberFont: NumberFont = NumberFont.SYSTEM,
         config: ShareConfig = ShareConfig(),
         progress: Float = 1f,
+        targetWidth: Float = c.width.toFloat(),
+        targetHeight: Float = c.height.toFloat(),
     ) {
         val w = config.format.width
         val h = config.format.height
         val save = c.save()
-        if (c.width != w || c.height != h) {
-            c.scale(c.width.toFloat() / w, c.height.toFloat() / h)
+        if (targetWidth != w.toFloat() || targetHeight != h.toFloat()) {
+            c.scale(targetWidth / w.toFloat(), targetHeight / h.toFloat())
         }
         val p = progress.coerceIn(0f, 1f)
-        // 0..0.68 = reveal/motion pass, 0.68..1.0 = crisp readable hold
-        val reveal = (p / 0.68f).coerceIn(0f, 1f)
-        val eased = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal)
-        val theme = resolveTheme(context, design, config.template)
+        val theme = resolveTheme(context, design, config.template, config.cellShape)
         val stats = Stats.from(data.contributions)
         val numbers = NumberFormat.getIntegerInstance()
-        val font = if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
-        val bold = { weight: Int -> NumberFont.typeface(context, font, weight) }
+        val chosenFont = config.numberFont ?: if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
+        val bold = { weight: Int -> NumberFont.typeface(context, chosenFont, weight) }
+
+        if (config.template == ShareTemplate.STORY_RIBBON) {
+            drawStoryRibbon(c, w, h, data, avatar, stats, numbers, bold, theme, config, p)
+            c.restoreToCount(save)
+            return
+        }
 
         // 1. Background + restrained accent halo
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
@@ -253,9 +270,10 @@ internal object ShareImage {
 
         val isWide = config.format == ShareFormat.WIDE
         val isStory = config.format == ShareFormat.STORY
+        val isSquare = config.format == ShareFormat.SQUARE
         val pad = if (isWide) 68f else 72f
-        val topOffset = if (isStory) 160f else if (isWide) 52f else 76f
-        val bottomPad = if (isStory) 150f else if (isWide) 48f else 64f
+        val topOffset = if (isStory) 160f else if (isWide || isSquare) 52f else 76f
+        val bottomPad = if (isStory) 150f else if (isWide || isSquare) 44f else 64f
 
         val login = data.profile?.login ?: data.contributions.username
         val name = data.profile?.displayName ?: login
@@ -283,14 +301,11 @@ internal object ShareImage {
             cursorY += if (isWide) 52f else 72f
         }
 
-        // 3. Hero number + Archetype badge (animated roll-up when p < 0.68)
-        val animTotal = if (p < 0.99f) (stats.total * eased).toInt() else stats.total
-        val animStreak = if (p < 0.99f) (stats.longestStreak * eased).toInt() else stats.longestStreak
-        val animActive = if (p < 0.99f) (stats.activeDays * eased).toInt() else stats.activeDays
+        // 3. Hero number + Archetype badge
         val (heroNum, heroLabel) = when (config.headline) {
-            ShareHeadline.TOTAL -> numbers.format(animTotal) to if (stats.total == 1) "contribution" else "contributions"
-            ShareHeadline.STREAK -> "${numbers.format(animStreak)}d" to "longest streak"
-            ShareHeadline.ACTIVE_DAYS -> numbers.format(animActive) to "active days"
+            ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
+            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
+            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
         }
         val heroSize = if (isWide) 136f else if (isStory) 196f else 176f
         val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
@@ -414,91 +429,209 @@ internal object ShareImage {
             c.drawText(handle, w - pad - footP.measureText(handle), footY, footP)
         }
 
-        // 7. Signature template motion overlay (only when animating, p < 0.99f)
-        if (p < 0.99f) {
-            drawMotionAccent(c, w.toFloat(), h.toFloat(), graphRect, p, config.template, theme)
+        // 7. Twinkling active dots overlay (seamless loop when animating & twinkleSpeed != OFF)
+        if (config.twinkleSpeed != TwinkleSpeed.OFF && p < 0.999f) {
+            drawTwinkleOverlay(c, graphInner, data.contributions.days, theme, p, config.twinkleSpeed.cycles)
+            if (config.template == ShareTemplate.NOTHING_OS) {
+                val cycles = config.twinkleSpeed.cycles
+                val redPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                var dotIdx = 0
+                for (row in 0..2) {
+                    for (col in 0..(2 - row)) {
+                        val pulse = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles - dotIdx * 0.65)).toFloat()
+                        redPaint.color = ColorUtils.setAlphaComponent(0xFFD71921.toInt(), (70 + pulse * 185).toInt())
+                        c.drawCircle(w - 64f - col * 18f, 64f + row * 18f, 4f + pulse * 2.2f, redPaint)
+                        dotIdx++
+                    }
+                }
+            }
         }
 
         c.restoreToCount(save)
     }
 
-    private fun drawMotionAccent(
+    private fun drawStoryRibbon(
         c: Canvas,
-        w: Float,
-        h: Float,
-        graphRect: RectF,
-        p: Float,
-        template: ShareTemplate,
+        w: Int,
+        h: Int,
+        data: UserData,
+        avatar: Bitmap?,
+        stats: Stats,
+        numbers: NumberFormat,
+        bold: (Int) -> Typeface,
         theme: PosterTheme,
+        config: ShareConfig,
+        p: Float,
     ) {
-        when (template) {
-            ShareTemplate.NOTHING_OS -> {
-                // 12fps quantized LED flicker + red status dot breathe
-                val step = (p * 44f).toInt()
-                val flickerAlpha = if (step % 7 == 0 && p < 0.55f) 42 else 0
-                if (flickerAlpha > 0) {
-                    c.drawRect(graphRect, Paint().apply { color = ColorUtils.setAlphaComponent(Color.BLACK, flickerAlpha) })
-                }
-                val pulse = (0.5f + 0.5f * kotlin.math.sin(p * Math.PI * 4.0)).toFloat()
-                c.drawCircle(w - 64f, 64f, 7f + pulse * 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ColorUtils.setAlphaComponent(0xFFD71921.toInt(), (140 + pulse * 115).toInt())
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF080A0F.toInt(), 0xFF0C1018.toInt(), Shader.TileMode.CLAMP)
+        })
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w * 0.84f, h * 0.55f, h * 0.52f,
+                ColorUtils.setAlphaComponent(theme.accent, 52), 0x00000000, Shader.TileMode.CLAMP,
+            )
+        })
+        val pad = 64f
+        val leftW = w * 0.56f
+        val ribbonLeft = w * 0.62f
+        val ribbonRight = w - pad
+        val ribbonTop = h * 0.08f
+        val ribbonBottom = h * 0.90f
+
+        // Right-side vertical glowing heatmap ribbon (7 columns x ~34 rows)
+        val days = data.contributions.days.takeLast(7 * 34)
+        val cols = 7
+        val rows = (days.size / cols).coerceAtLeast(1)
+        val gap = 7f
+        val cellW = (ribbonRight - ribbonLeft - gap * (cols - 1)) / cols
+        val cellH = (ribbonBottom - ribbonTop - gap * (rows - 1)) / rows
+        val cellSize = minOf(cellW, cellH)
+        val gridW = cellSize * cols + gap * (cols - 1)
+        val startX = ribbonLeft + (ribbonRight - ribbonLeft - gridW) / 2f
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val r = cellSize * theme.cellRadiusFraction
+        val cycles = config.twinkleSpeed.cycles
+        days.forEachIndexed { idx, day ->
+            val col = idx % cols
+            val row = idx / cols
+            val x = startX + col * (cellSize + gap)
+            val y = ribbonTop + row * (cellSize + gap)
+            val lv = day.level.coerceIn(0, 4)
+            var color = theme.levels[lv]
+            if (lv > 0 && cycles > 0f && p < 0.999f) {
+                val phase = (idx * 0.73f) % (Math.PI * 2.0)
+                val tw = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles + phase)).toFloat()
+                color = ColorUtils.blendARGB(color, Color.WHITE, tw * 0.32f)
+            }
+            cellPaint.color = color
+            c.drawRoundRect(x, y, x + cellSize, y + cellSize, r, r, cellPaint)
+            if (stats.bestDay?.date == day.date) {
+                c.drawRoundRect(x - 3f, y - 3f, x + cellSize + 3f, y + cellSize + 3f, r + 2f, r + 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4f
+                    color = Color.WHITE
                 })
             }
-            ShareTemplate.LINEAR_AMOLED -> {
-                // Crisp 2px laser scanline sweeping across the heatmap
-                val sweep = (p / 0.68f).coerceIn(0f, 1f)
-                if (sweep < 1f) {
-                    val x = graphRect.left + graphRect.width() * sweep
-                    val beam = RectF(x - 64f, graphRect.top, x + 2f, graphRect.bottom)
-                    c.drawRect(beam, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = LinearGradient(beam.left, 0f, beam.right, 0f, 0x00000000, ColorUtils.setAlphaComponent(theme.accent, 110), Shader.TileMode.CLAMP)
-                    })
-                    c.drawLine(x, graphRect.top, x, graphRect.bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xCCFFFFFF.toInt()
-                        strokeWidth = 2f
-                    })
+        }
+
+        // Left column: identity, hero, archetype, stacked stats
+        var y = h * 0.09f
+        val login = data.profile?.login ?: data.contributions.username
+        val name = data.profile?.displayName ?: login
+        if (config.showProfile) {
+            drawAvatar(c, avatar, name, pad, y, 76f, theme.accent, theme.textPrimary)
+            val nameP = text(30f, theme.textPrimary, bold = true)
+            val loginP = text(22f, theme.textSecondary)
+            c.drawText(ellipsize(name, nameP, leftW - 104f), pad + 92f, y + 34f, nameP)
+            c.drawText(ellipsize("@$login", loginP, leftW - 104f), pad + 92f, y + 66f, loginP)
+            y += 120f
+        }
+        val eyebrowP = text(22f, theme.accent, bold = true, mono = true).apply { letterSpacing = 0.12f }
+        c.drawText("${Year.now().value} IN COMMITS", pad, y, eyebrowP)
+        y += 130f
+
+        val (heroNum, heroLabel) = when (config.headline) {
+            ShareHeadline.TOTAL -> numbers.format(stats.total) to "contributions"
+            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
+            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+        }
+        val heroP = numberPaint(124f, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
+        c.drawText(heroNum, pad - 4f, y, heroP)
+        y += 48f
+        c.drawText(heroLabel, pad, y, text(34f, theme.textSecondary))
+        y += 42f
+
+        if (config.showArchetype) {
+            val arch = archetype(stats)
+            val bp = text(20f, theme.accent, bold = true, mono = true).apply { letterSpacing = 0.08f }
+            val bw = bp.measureText(arch.badge) + 36f
+            val pill = RectF(pad, y, pad + bw, y + 44f)
+            c.drawRoundRect(pill, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ColorUtils.setAlphaComponent(theme.accent, 28) })
+            c.drawRoundRect(pill, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = ColorUtils.setAlphaComponent(theme.accent, 160) })
+            c.drawText(arch.badge, pill.left + 18f, pill.centerY() + 7f, bp)
+            y += 74f
+            c.drawText(ellipsize(arch.subtitle, text(22f, theme.textSecondary), leftW - pad), pad, y, text(22f, theme.textSecondary))
+            y += 56f
+        }
+
+        if (config.showStatsStrip) {
+            val peakMonth = stats.months.maxByOrNull { it.second }?.first?.month
+                ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
+            val busiestDay = stats.busiestWeekday?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
+            val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+            val rowsList = buildList {
+                add("${numbers.format(stats.longestStreak)}d" to "Longest streak")
+                add(peakMonth to "Peak month")
+                add(busiestDay to "Most active")
+                if (config.showPeakCallout && stats.bestDay != null) {
+                    add("${stats.bestDay.date.format(shortDate)} · ${stats.bestDay.count}" to "Peak day")
                 }
             }
-            ShareTemplate.LIQUID_GLASS -> {
-                // Diagonal 30° specular light sweep across the frosted card
-                val sweep = (p / 0.68f).coerceIn(0f, 1f)
-                if (sweep < 1f) {
-                    val cx = graphRect.left - 180f + (graphRect.width() + 360f) * sweep
-                    val band = RectF(cx - 120f, graphRect.top, cx + 120f, graphRect.bottom)
-                    val clip = c.save()
-                    c.clipRect(graphRect)
-                    c.drawRect(band, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = LinearGradient(band.left, band.top, band.right, band.bottom, intArrayOf(0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-                    })
-                    c.restoreToCount(clip)
-                }
+            val valP = numberPaint(44f, theme.textPrimary, bold(700))
+            val capP = text(22f, theme.textSecondary)
+            val divP = Paint().apply { color = theme.tileBorder; strokeWidth = 1.5f }
+            rowsList.forEach { (v, cap) ->
+                c.drawText(v, pad, y, valP)
+                c.drawText(cap, pad, y + 30f, capP)
+                c.drawLine(pad, y + 52f, leftW, y + 52f, divP)
+                y += 96f
             }
-            else -> {
-                // Soft brightness wave sweeping across the heatmap
-                val sweep = (p / 0.68f).coerceIn(0f, 1f)
-                if (sweep < 1f) {
-                    val cx = graphRect.left + graphRect.width() * sweep
-                    val band = RectF(cx - 140f, graphRect.top, cx + 140f, graphRect.bottom)
-                    val clip = c.save()
-                    c.clipRect(graphRect)
-                    c.drawRect(band, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = LinearGradient(band.left, 0f, band.right, 0f, intArrayOf(0x00FFFFFF, ColorUtils.setAlphaComponent(theme.accent, 48), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-                    })
-                    c.restoreToCount(clip)
-                }
-            }
+        }
+        if (config.showBranding) {
+            c.drawText("GH Widgets · github.com/$login", pad, h - 72f, text(20f, theme.textSecondary, mono = true))
         }
     }
 
-    private fun resolveTheme(context: Context, design: WidgetDesign, template: ShareTemplate): PosterTheme {
+    private fun drawTwinkleOverlay(
+        c: Canvas,
+        graphArea: RectF,
+        days: List<com.example.githubwidget.data.Day>,
+        theme: PosterTheme,
+        p: Float,
+        cycles: Float,
+    ) {
+        if (days.isEmpty() || graphArea.isEmpty) return
+        val cols = 53
+        val rows = 7
+        val topOffset = 38f
+        val gridH = (graphArea.height() - topOffset).coerceAtLeast(1f)
+        val cellW = graphArea.width() / cols
+        val cellH = gridH / rows
+        val cell = minOf(cellW, cellH) * 0.78f
+        val r = cell * theme.cellRadiusFraction
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val recent = days.takeLast(cols * rows)
+        recent.forEachIndexed { i, day ->
+            if (day.level <= 0) return@forEachIndexed
+            val phase = (i * 1.17f) % (Math.PI * 2.0)
+            val tw = (0.5 + 0.5 * kotlin.math.sin(p * Math.PI * 2.0 * cycles + phase)).toFloat()
+            if (tw < 0.55f) return@forEachIndexed
+            val col = i / rows
+            val row = i % rows
+            val cx = graphArea.left + (col + 0.5f) * cellW
+            val cy = graphArea.top + topOffset + (row + 0.5f) * cellH
+            val alpha = ((tw - 0.55f) / 0.45f * 135f).toInt().coerceIn(0, 150)
+            paint.color = ColorUtils.setAlphaComponent(theme.accent, alpha)
+            c.drawRoundRect(cx - cell / 2f, cy - cell / 2f, cx + cell / 2f, cy + cell / 2f, r, r, paint)
+        }
+    }
+
+    private fun resolveTheme(
+        context: Context,
+        design: WidgetDesign,
+        template: ShareTemplate,
+        cellShapeOverride: CellShape?,
+    ): PosterTheme {
         val isLight = template == ShareTemplate.CLEAN_LIGHT
         val palette = Palettes.colors(
             context,
             design.copy(background = if (isLight) Background.LIGHT else Background.DARK, opacity = 100),
             dark = !isLight,
         )
+        val cellR = cellShapeOverride?.radiusFraction
         return when (template) {
-            ShareTemplate.EDITORIAL_DARK -> PosterTheme(
+            ShareTemplate.STORY_RIBBON, ShareTemplate.EDITORIAL_DARK -> PosterTheme(
                 bgTop = 0xFF0B0D14.toInt(),
                 bgBottom = 0xFF121622.toInt(),
                 tileBg = 0xFF161B28.toInt(),
@@ -508,7 +641,7 @@ internal object ShareImage {
                 accent = palette.accent,
                 levels = palette.levels,
                 isDark = true,
-                cellRadiusFraction = design.cellShape.radiusFraction,
+                cellRadiusFraction = cellR ?: design.cellShape.radiusFraction,
             )
             ShareTemplate.NOTHING_OS -> PosterTheme(
                 bgTop = 0xFF0E0E0E.toInt(),
@@ -520,7 +653,7 @@ internal object ShareImage {
                 accent = 0xFFD71921.toInt(),
                 levels = intArrayOf(0xFF242424.toInt(), 0xFF5A5A5A.toInt(), 0xFF8C8C8C.toInt(), 0xFFC0C0C0.toInt(), 0xFFF5F5F5.toInt()),
                 isDark = true,
-                cellRadiusFraction = 0.5f,
+                cellRadiusFraction = cellR ?: 0.5f,
                 useDotMatrixNumbers = true,
                 dotCornerMotif = true,
             )
@@ -534,7 +667,7 @@ internal object ShareImage {
                 accent = 0xFF2ECC71.toInt(),
                 levels = intArrayOf(0xFF151C18.toInt(), 0xFF123923.toInt(), 0xFF17613A.toInt(), 0xFF209351.toInt(), 0xFF2ECC71.toInt()),
                 isDark = true,
-                cellRadiusFraction = 0.22f,
+                cellRadiusFraction = cellR ?: 0.22f,
             )
             ShareTemplate.LIQUID_GLASS -> PosterTheme(
                 bgTop = 0xFF0E1624.toInt(),
@@ -546,7 +679,7 @@ internal object ShareImage {
                 accent = palette.accent,
                 levels = palette.levels,
                 isDark = true,
-                cellRadiusFraction = 0.32f,
+                cellRadiusFraction = cellR ?: 0.32f,
                 useGlassRim = true,
             )
             ShareTemplate.MD3E_BENTO -> PosterTheme(
@@ -559,7 +692,7 @@ internal object ShareImage {
                 accent = palette.accent,
                 levels = palette.levels,
                 isDark = true,
-                cellRadiusFraction = 0.34f,
+                cellRadiusFraction = cellR ?: 0.34f,
                 useBentoTile = true,
             )
             ShareTemplate.CLEAN_LIGHT -> PosterTheme(
@@ -572,7 +705,7 @@ internal object ShareImage {
                 accent = palette.accent,
                 levels = palette.levels,
                 isDark = false,
-                cellRadiusFraction = design.cellShape.radiusFraction,
+                cellRadiusFraction = cellR ?: design.cellShape.radiusFraction,
                 useBentoTile = true,
             )
         }

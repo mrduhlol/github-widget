@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.UserData
+import com.example.githubwidget.design.CellShape
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.ui.components.SegmentedChoice
@@ -71,7 +72,7 @@ internal fun ShareStudioSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var config by remember { mutableStateOf(ShareConfig()) }
+    var config by remember { mutableStateOf(ShareConfig(numberFont = numberFont, cellShape = design.cellShape)) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var sharing by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -157,22 +158,29 @@ internal fun ShareStudioSheet(
                 }
             }
 
-            // Live poster preview (animated Canvas for GIF/MP4, Bitmap for PNG)
+            // Live poster preview — fits 100% inside box with zero top/bottom clipping
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .height(320.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(AppTheme.colors.card),
+                        .background(AppTheme.colors.card)
+                        .padding(8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     val ratio = config.format.width.toFloat() / config.format.height.toFloat()
+                    val previewMod = if (ratio >= 1f) {
+                        Modifier.fillMaxWidth().aspectRatio(ratio)
+                    } else {
+                        Modifier.height(304.dp).aspectRatio(ratio)
+                    }
                     if (isAnimated) {
-                        Canvas(Modifier.fillMaxWidth().aspectRatio(ratio)) {
+                        Canvas(previewMod.clip(RoundedCornerShape(12.dp))) {
                             drawIntoCanvas { canvas ->
                                 ShareImage.drawFrame(
                                     canvas.nativeCanvas, context, data, avatar, design, numberFont, config, animProgress,
+                                    targetWidth = size.width, targetHeight = size.height,
                                 )
                             }
                         }
@@ -183,7 +191,7 @@ internal fun ShareStudioSheet(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Share poster preview",
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(ratio),
+                                modifier = previewMod.clip(RoundedCornerShape(12.dp)),
                             )
                         } else {
                             Spacer(Modifier.height(220.dp))
@@ -209,6 +217,43 @@ internal fun ShareStudioSheet(
                 )
             }
 
+            // Twinkle speed (for GIF & MP4)
+            if (isAnimated) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Dot twinkle speed", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                    SegmentedChoice(
+                        options = TwinkleSpeed.entries,
+                        selected = config.twinkleSpeed,
+                        label = { it.label },
+                        onSelect = { config = config.copy(twinkleSpeed = it) },
+                    )
+                }
+            }
+
+            // Font & Box shape pickers
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Font", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(NumberFont.entries) { fontOption ->
+                        FilterChip(
+                            selected = (config.numberFont ?: numberFont) == fontOption,
+                            onClick = { config = config.copy(numberFont = fontOption) },
+                            label = { Text(fontOption.label) },
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Box shape", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                SegmentedChoice(
+                    options = CellShape.entries,
+                    selected = config.cellShape ?: design.cellShape,
+                    label = { it.label },
+                    onSelect = { config = config.copy(cellShape = it) },
+                )
+            }
+
             // 6 Templates
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Template", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
@@ -219,7 +264,13 @@ internal fun ShareStudioSheet(
                     items(ShareTemplate.entries) { template ->
                         FilterChip(
                             selected = config.template == template,
-                            onClick = { config = config.copy(template = template) },
+                            onClick = {
+                                config = if (template == ShareTemplate.STORY_RIBBON) {
+                                    config.copy(template = template, format = ShareFormat.STORY)
+                                } else {
+                                    config.copy(template = template)
+                                }
+                            },
                             label = { Text(template.label) },
                         )
                     }
