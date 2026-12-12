@@ -30,14 +30,14 @@ internal object ShareVideoEncoder {
         drawFrame: (Canvas, Float) -> Unit,
     ) {
         require(width > 0 && height > 0 && fps > 0 && frameCount > 0)
-        val scale = min(1.0, 720.0 / maxOf(width, height))
+        val scale = min(1.0, 1920.0 / maxOf(width, height))
         fun aligned(size: Int) = ((size * scale).toInt() / 16 * 16).coerceAtLeast(16)
         val encW = aligned(width)
         val encH = aligned(height)
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
         val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }

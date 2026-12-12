@@ -280,7 +280,9 @@ internal object ShareImage {
             val out = File(dir, "my-github-year.${type.ext}")
             when (type) {
                 ExportType.PNG -> {
-                    val bmp = withContext(Dispatchers.Default) { render(context, data, avatar, design, numberFont, config, 1f) }
+                    val bmp = withContext(Dispatchers.Default) {
+                        render(context, data, avatar, design, numberFont, config, 1f, exportScale = 2f)
+                    }
                     withContext(Dispatchers.IO) {
                         out.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                         bmp.recycle()
@@ -337,9 +339,10 @@ internal object ShareImage {
         numberFont: NumberFont = NumberFont.SYSTEM,
         config: ShareConfig = ShareConfig(),
         progress: Float = 1f,
+        exportScale: Float = 1f,
     ): Bitmap {
-        val w = config.format.width
-        val h = config.format.height
+        val w = (config.format.width * exportScale).toInt().coerceAtLeast(1)
+        val h = (config.format.height * exportScale).toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         drawFrame(Canvas(bmp), context, data, avatar, design, numberFont, config, progress)
         return bmp

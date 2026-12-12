@@ -9,15 +9,15 @@ import kotlin.math.roundToLong
 
 internal object ShareGifEncoder {
     private const val MIN_EDGE = 16
-    private const val MAX_EDGE = 480
+    private const val MAX_EDGE = 960
     private const val GRAY_STEPS = 39
 
     fun encodeGif(
         outputFile: File,
         width: Int,
         height: Int,
-        fps: Int = 12,
-        frameCount: Int = 44,
+        fps: Int = 15,
+        frameCount: Int = 48,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         drawFrame: (Canvas, Float) -> Unit,
     ) {
