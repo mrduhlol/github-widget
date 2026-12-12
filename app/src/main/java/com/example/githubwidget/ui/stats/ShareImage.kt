@@ -20,9 +20,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
-import android.text.TextUtils
+import android.icu.text.BreakIterator
 import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
+import com.example.githubwidget.data.Day
 import com.example.githubwidget.data.Stats
 import com.example.githubwidget.data.UserData
 import com.example.githubwidget.design.Background
@@ -40,6 +41,7 @@ import java.time.Year
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class ShareTemplate(val label: String) {
     ALPINE("Alpine"),
@@ -427,183 +429,120 @@ internal object ShareImage {
             }
         }
 
-        val isWide = config.format == ShareFormat.WIDE
-        val isStory = config.format == ShareFormat.STORY
-        val isSquare = config.format == ShareFormat.SQUARE
-        val pad = if (isWide) 64f else 72f
-        val topOffset = if (isStory) 140f else if (isWide) 42f else if (isSquare) 52f else 76f
-        val bottomPad = if (isStory) 120f else if (isWide) 34f else if (isSquare) 44f else 64f
-
+        val wide = config.format == ShareFormat.WIDE
+        val story = config.format == ShareFormat.STORY
+        val square = config.format == ShareFormat.SQUARE
+        val pad = if (wide) 64f else 68f
+        val top = if (story) 100f else if (wide) 38f else 56f
+        val bottom = h - if (story) 96f else if (wide) 36f else 52f
+        val right = w - pad
+        val width = right - pad
         val login = data.profile?.login ?: data.contributions.username
         val name = data.profile?.displayName ?: login
-
-        // 2. Top identity bar
-        var cursorY = topOffset
+        val ink = theme.textPrimary
+        val muted = theme.textSecondary
+        val small = if (story) 30f else if (wide) 23f else 26f
         val eyebrow = "${Year.now().value} IN COMMITS"
-        val eyebrowPaint = text(if (isWide) 22f else 24f, theme.textSecondary, mono = true).apply {
-            letterSpacing = 0.14f
-        }
+        val mono = text(small, muted, mono = true).apply { letterSpacing = .08f }
+        val eyebrowX = if (!config.showProfile) pad else
+            right - mono.measureText(eyebrow) - (if (theme.dotCornerMotif) 76f else 0f)
+        val headerH = if (!config.showProfile) small else if (wide) 72f else if (story) 104f else 88f
         if (config.showProfile) {
-            val avSize = if (isWide) 68f else 88f
-            drawAvatar(c, avatar, name, pad, cursorY, avSize, theme.accent, theme.textPrimary)
-            val tx = pad + avSize + 24f
-            val eyebrowW = eyebrowPaint.measureText(eyebrow)
-            val maxNameW = (w - pad - eyebrowW - 24f - tx).coerceAtLeast(120f)
-            val nameP = text(if (isWide) 32f else 38f, theme.textPrimary, bold = true)
-            val loginP = text(if (isWide) 22f else 26f, theme.textSecondary)
-            c.drawText(ellipsize(name, nameP, maxNameW), tx, cursorY + avSize * 0.44f, nameP)
-            c.drawText(ellipsize("@$login", loginP, maxNameW), tx, cursorY + avSize * 0.84f, loginP)
-            c.drawText(eyebrow, w - pad - eyebrowW, cursorY + avSize * 0.56f, eyebrowPaint)
-            cursorY += avSize + (if (isWide) 24f else if (isStory) 72f else 52f)
+            drawAvatar(c, avatar, name, pad, top, headerH, theme.accent, ink)
+            val x = pad + headerH + 24f
+            val nameP = text(small * 1.42f, ink, bold = true)
+            val loginP = text(small, muted)
+            val room = eyebrowX - x - 28f
+            c.drawText(ellipsize(name, nameP, room), x, top + headerH * .42f, nameP)
+            c.drawText(ellipsize("@$login", loginP, room), x, top + headerH * .86f, loginP)
+        }
+        c.drawText(eyebrow, eyebrowX, top + headerH / 2 - (mono.ascent() + mono.descent()) / 2, mono)
+
+        val footerH = if (config.showBranding) small * 3 else 0f
+        val statsH = if (config.showStatsStrip) small * 5.4f else 0f
+        val stripTop = bottom - footerH - statsH
+        val peak = stats.bestDay?.takeIf { config.showPeakCallout }
+        val tile = theme.useBentoTile || theme.useGlassRim
+        val inset = if (tile) (if (wide) 18f else 26f) else 0f
+        val grid = YearGrid(width - inset * 2, story, wide)
+        val graphH = grid.height + inset * 2
+        val peakH = if (peak != null) small * 2.6f else 0f
+        val headerBottom = top + headerH
+        val space = stripTop - headerBottom - graphH - peakH
+        val graphTop = headerBottom + space * (if (config.showStatsStrip) .83f else .71f)
+        val graph = RectF(pad, graphTop, right, graphTop + graphH)
+        if (tile) drawStyledTile(c, graph, 32f, theme)
+        grid.draw(c, pad + inset, graphTop + inset, data, design, config, theme, p)
+
+        val (value, label) = headline(config, stats, numbers)
+        val badgeH = if (config.showArchetype) small * 1.95f else 0f
+        val heroArea = graphTop - headerBottom
+        val badgeGap = if (config.showArchetype) heroArea * .095f else 0f
+        val heroH = heroArea - badgeH - badgeGap
+        val labelP = text(small * 1.55f, muted)
+        val inline = wide || square
+        val heroW = if (inline) width - labelP.measureText(label) - 32f else width
+        val heroP = numberPaint(minOf(heroH * (if (inline) .73f else .56f), 288f), ink, bold(800)).apply {
+            letterSpacing = -.03f
+            textSize *= minOf(1f, heroW / measureText(value))
+        }
+        val labelH = if (inline) 0f else labelP.textSize * 1.6f
+        val baseline = headerBottom + (heroH - labelH - heroP.ascent() - heroP.descent()) / 2
+        c.drawText(value, pad, baseline, heroP)
+        if (inline) {
+            c.drawText(label, pad + heroP.measureText(value) + 28f, baseline - 4f, labelP)
         } else {
-            c.drawText(eyebrow, pad, cursorY + 26f, eyebrowPaint)
-            cursorY += if (isWide) 44f else 72f
+            c.drawText(label, pad, baseline + heroP.descent() + labelP.textSize, labelP)
         }
-
-        // 3. Hero number + Archetype badge
-        val (heroNum, heroLabel) = when (config.headline) {
-            ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
-            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
-            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
-        }
-        val heroSize = if (isWide) 114f else if (isSquare) 130f else if (isStory) 192f else 172f
-        val heroPaint = numberPaint(heroSize, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
-        cursorY += heroSize * 0.84f
-        c.drawText(heroNum, pad - 4f, cursorY, heroPaint)
-
-        val subPaint = text(if (isWide || isSquare) 30f else 42f, theme.textSecondary)
-        if (isWide || isSquare) {
-            val heroW = heroPaint.measureText(heroNum)
-            c.drawText(heroLabel, pad + heroW + 22f, cursorY - 10f, subPaint)
-        } else {
-            cursorY += 54f
-            c.drawText(heroLabel, pad, cursorY, subPaint)
-        }
-
         if (config.showArchetype) {
             val arch = archetype(stats)
-            cursorY += if (isWide) 20f else 36f
-            val badgePaint = text(if (isWide) 20f else 24f, theme.accent, bold = true, mono = true).apply {
-                letterSpacing = 0.08f
-            }
-            val bw = badgePaint.measureText(arch.badge) + 44f
-            val bh = if (isWide) 42f else 52f
-            val pill = RectF(pad, cursorY, pad + bw, cursorY + bh)
-            c.drawRoundRect(pill, bh / 2f, bh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ColorUtils.setAlphaComponent(theme.accent, if (theme.isDark) 28 else 24)
+            val badgeP = text(small * .86f, theme.accent, bold = true, mono = true)
+            val noteP = text(small, muted)
+            val y = graphTop - badgeGap - badgeH / 2
+            val pill = RectF(pad, y - badgeH / 2, pad + badgeP.measureText(arch.badge) + 44f, y + badgeH / 2)
+            c.drawRoundRect(pill, badgeH / 2, badgeH / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(theme.accent, 28)
             })
-            c.drawRoundRect(pill, bh / 2f, bh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = ColorUtils.setAlphaComponent(theme.accent, 140)
-            })
-            c.drawText(arch.badge, pill.left + 22f, pill.centerY() + badgePaint.textSize * 0.35f, badgePaint)
-            val noteP = text(if (isWide) 22f else 28f, theme.textSecondary)
-            c.drawText(
-                ellipsize(arch.subtitle, noteP, (w - pad - pill.right - 20f).coerceAtLeast(80f)),
-                pill.right + 20f,
-                pill.centerY() + noteP.textSize * 0.35f,
-                noteP,
-            )
-            cursorY += bh + (if (isWide) 20f else 36f)
-        } else {
-            cursorY += if (isWide) 20f else 36f
+            c.drawText(arch.badge, pad + 22f, y - (badgeP.ascent() + badgeP.descent()) / 2, badgeP)
+            val x = pill.right + 22f
+            c.drawText(ellipsize(arch.subtitle, noteP, right - x), x, y - (noteP.ascent() + noteP.descent()) / 2, noteP)
         }
 
-        // Compute bottom anchors so 9:16, 4:5, 1:1, and 16:9 all have balanced vertical rhythm
-        val footY = h - bottomPad
-        val stripH = if (isWide) 96f else 136f
-        val stripBottom = if (config.showBranding) footY - (if (isWide) 32f else if (isStory) 76f else 48f) else footY
-        val stripTop = if (config.showStatsStrip) stripBottom - stripH else stripBottom
-
-        // 4. Full-bleed Heatmap (optional glass/bento tile) sized to fill width cleanly
-        val tilePadX = if (theme.useBentoTile || theme.useGlassRim) 28f else 0f
-        val tilePadY = if (theme.useBentoTile || theme.useGlassRim) 24f else 0f
-        val availGraphW = (w - 2 * pad) - 2 * tilePadX
-        val naturalCell = availGraphW / (53f + 52f * GraphPainter.GAP)
-        val monthH = if (isWide) 34f else 38f
-        val naturalGraphH = monthH + 7f * naturalCell + 6f * naturalCell * GraphPainter.GAP + 2 * tilePadY
-        val peakH = if (config.showPeakCallout && stats.bestDay != null) (if (isWide) 42f else 54f) else 0f
-        val middleAvail = (stripTop - cursorY - peakH - (if (isWide) 16f else 32f)).coerceAtLeast(140f)
-        val graphH = minOf(naturalGraphH, middleAvail)
-        val graphBlockH = graphH + peakH
-        val graphTop = if (isStory) {
-            cursorY + ((stripTop - cursorY - graphBlockH) * 0.45f).coerceAtLeast(16f)
-        } else {
-            cursorY + ((stripTop - cursorY - graphBlockH) * 0.42f).coerceAtLeast(8f)
+        if (peak != null) {
+            val date = peak.date.format(DateTimeFormatter.ofPattern("MMM d"))
+            val y = graph.bottom + peakH * .74f
+            val count = numbers.format(peak.count) + if (peak.count == 1) " contribution" else " contributions"
+            val peakP = text(small, ink, mono = true)
+            c.drawText("Peak day  /  $date", pad, y, peakP)
+            c.drawText(count, right - peakP.measureText(count), y, peakP)
         }
-        val graphRect = RectF(pad, graphTop, w - pad, graphTop + graphH)
-        if (theme.useBentoTile || theme.useGlassRim) {
-            drawStyledTile(c, graphRect, 32f, theme)
-        }
-        val graphInner = RectF(
-            graphRect.left + tilePadX,
-            graphRect.top + tilePadY,
-            graphRect.right - tilePadX,
-            graphRect.bottom - tilePadY,
-        )
-        val glowColor = if (theme.isDark) Color.WHITE else theme.accent
-        GraphPainter.draw(
-            c,
-            graphInner,
-            data.contributions.days,
-            GraphPainter.Spec(
-                levels = theme.levels,
-                radiusFraction = theme.cellRadiusFraction,
-                weekStartsMonday = design.weekStartsMonday,
-                weeks = 53,
-                maxCellPx = 42f,
-                monthLabelPaint = text(if (isWide) 20f else 22f, theme.textSecondary),
-                monthLabelHeightPx = monthH,
-                cellGlow = cellGlowLambda(config, p),
-                cellGlowColor = glowColor,
-            ),
-        )
-        cursorY = graphRect.bottom + (if (isWide) 16f else 24f)
-
-        // Peak-day callout
-        if (config.showPeakCallout && stats.bestDay != null) {
-            val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-            val peakText = "Peak day · ${stats.bestDay.date.format(shortDate)} · ${numbers.format(stats.bestDay.count)} contributions"
-            val dotR = 7f
-            c.drawCircle(pad + dotR, cursorY + 14f, dotR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.accent })
-            c.drawText(peakText, pad + dotR * 2 + 14f, cursorY + 22f, text(if (isWide) 22f else 24f, theme.textSecondary, mono = true))
-        }
-
-        // 5. Three-column hairline stat strip
         if (config.showStatsStrip) {
-            val peakMonth = stats.months.maxByOrNull { it.second }?.first?.month
-                ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
-            val busiestDay = stats.busiestWeekday?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
-            val stripItems = listOf(
-                "${numbers.format(stats.longestStreak)}d" to "Longest streak",
-                peakMonth to "Peak month",
-                busiestDay to "Most active",
-            )
-            val colW = (w - 2 * pad) / 3f
-            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.tileBorder
-                strokeWidth = 2f
-            }
-            val valP = numberPaint(if (isWide) 46f else 62f, theme.textPrimary, bold(700))
-            val capP = text(if (isWide) 20f else 26f, theme.textSecondary)
-            stripItems.forEachIndexed { idx, (value, caption) ->
-                val x = pad + idx * colW + (if (idx > 0) 24f else 0f)
-                if (idx > 0) {
-                    val dx = pad + idx * colW
-                    c.drawLine(dx, stripTop + 10f, dx, stripTop + stripH - 10f, divPaint)
+            val rule = Paint().apply { color = ColorUtils.setAlphaComponent(muted, 96); strokeWidth = 2f }
+            c.drawLine(pad, stripTop, right, stripTop, rule)
+            val valP = numberPaint(small * 2.25f, ink, bold(700))
+            val capP = text(small, muted)
+            summaryMetrics(stats, numbers).forEachIndexed { i, (caption, metric) ->
+                val align = when (i) {
+                    0 -> Paint.Align.LEFT
+                    1 -> Paint.Align.CENTER
+                    else -> Paint.Align.RIGHT
                 }
-                c.drawText(value, x, stripTop + valP.textSize * 0.95f, valP)
-                c.drawText(caption, x, stripTop + valP.textSize + (if (isWide) 28f else 36f), capP)
+                val x = pad + width * i / 2
+                valP.textAlign = align
+                capP.textAlign = align
+                valP.textSize = small * 2.25f
+                valP.textSize *= minOf(1f, (width / 3 - 20f) / valP.measureText(metric))
+                c.drawText(metric, x, stripTop + statsH * .55f, valP)
+                c.drawText(caption, x, stripTop + statsH * .86f, capP)
             }
         }
-
-        // 6. Minimal branding footer
         if (config.showBranding) {
-            val footP = text(if (isWide) 22f else 24f, theme.textSecondary, mono = true)
-            c.drawText("GH Widgets", pad, footY, footP)
-            val handle = "github.com/$login"
-            c.drawText(handle, w - pad - footP.measureText(handle), footY, footP)
+            val brand = "GH Widgets"
+            c.drawText(brand, pad, bottom, mono)
+            if (config.showProfile) {
+                val handle = ellipsize("github.com/$login", mono, width - mono.measureText(brand) - 32f)
+                c.drawText(handle, right - mono.measureText(handle), bottom, mono)
+            }
         }
 
         // 7. Nothing OS corner red pulse when animating
@@ -622,6 +561,53 @@ internal object ShareImage {
         }
 
         c.restoreToCount(save)
+    }
+
+    private fun headline(config: ShareConfig, stats: Stats, numbers: NumberFormat) = when (config.headline) {
+        ShareHeadline.TOTAL -> numbers.format(stats.total) to if (stats.total == 1) "contribution" else "contributions"
+        ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
+        ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+    }
+
+    private fun summaryMetrics(stats: Stats, numbers: NumberFormat) = listOf(
+        "Longest streak" to "${numbers.format(stats.longestStreak)}d",
+        "Peak month" to (stats.months.maxByOrNull { it.second }?.first?.month
+            ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"),
+        "Most active" to (stats.busiestWeekday?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"),
+    )
+
+    private class YearGrid(val width: Float, val story: Boolean, val wide: Boolean) {
+        private val labelH = if (story) 50f else if (wide) 32f else 40f
+        private fun rowHeight(weeks: Int): Float {
+            val cell = width / (weeks + (weeks - 1) * GraphPainter.GAP)
+            return labelH + cell * (7 + 6 * GraphPainter.GAP)
+        }
+        val height = if (story) rowHeight(27) + 38f + rowHeight(26) else rowHeight(53)
+
+        fun draw(
+            c: Canvas, x: Float, y: Float, data: UserData, design: WidgetDesign,
+            config: ShareConfig, theme: PosterTheme, p: Float,
+        ) {
+            val days = data.contributions.days
+            fun row(top: Float, weeks: Int, entries: List<Day>) {
+                GraphPainter.draw(c, RectF(x, top, x + width, top + rowHeight(weeks)), entries, GraphPainter.Spec(
+                    levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
+                    weekStartsMonday = design.weekStartsMonday, weeks = weeks, maxCellPx = 42f,
+                    monthLabelPaint = text(if (story) 30f else if (wide) 22f else 24f, theme.textSecondary),
+                    monthLabelHeightPx = labelH, cellGlow = cellGlowLambda(config, p),
+                    cellGlowColor = if (theme.isDark) Color.WHITE else theme.accent,
+                ))
+            }
+            if (!story) return row(y, 53, days)
+            // GraphPainter anchors to the last date. Keep both rows aligned even for sparse histories.
+            val latest = days.lastOrNull()?.date ?: java.time.LocalDate.now()
+            val split = GraphPainter.weekStart(latest, design.weekStartsMonday).minusWeeks(25)
+            val earlier = days.takeWhile { it.date < split }
+            val end = split.minusDays(1)
+            val first = if (earlier.lastOrNull()?.date == end) earlier else earlier + Day(end, 0, 0)
+            row(y, 27, first)
+            row(y + rowHeight(27) + 38f, 26, days.drop(earlier.size))
+        }
     }
 
     private fun drawOrbit(c: Canvas, x: Float, y: Float, r: Float, theme: PosterTheme, phase: Double) {
@@ -826,40 +812,11 @@ internal object ShareImage {
             }
         }
 
-        // Size the grid to its actual cells so its edges line up with the header and stats.
-        val days = data.contributions.days
-        val graphTop = when {
+        val grid = YearGrid(w - 2 * pad, story, wide)
+        val baseTop = when {
             story -> 816f
             wide -> 398f
             else -> h * .50f
-        }
-        val labelHeight = if (story) 50f else if (wide) 32f else 40f
-        val spec = GraphPainter.Spec(
-            levels = theme.levels, radiusFraction = theme.cellRadiusFraction,
-            weekStartsMonday = design.weekStartsMonday, weeks = 53, maxCellPx = 42f,
-            monthLabelPaint = text(if (story) 30f else if (wide) 22f else 24f, muted),
-            monthLabelHeightPx = labelHeight,
-            cellGlow = cellGlowLambda(config, p),
-            cellGlowColor = if (theme.isDark) Color.WHITE else theme.accent,
-        )
-        fun grid(top: Float, weeks: Int, entries: List<com.example.githubwidget.data.Day>): Float {
-            val cell = (w - 2 * pad) / (weeks + (weeks - 1) * GraphPainter.GAP)
-            val bottom = top + labelHeight + cell * (7 + 6 * GraphPainter.GAP)
-            GraphPainter.draw(c, RectF(pad, top, w - pad, bottom), entries, spec.copy(weeks = weeks))
-            return bottom
-        }
-        val graphBottom = if (story) {
-            // Wrap at a week boundary, keeping the newest 26 weeks on the second line.
-            val latest = days.lastOrNull()?.date ?: java.time.LocalDate.now()
-            val split = GraphPainter.weekStart(latest, design.weekStartsMonday).minusWeeks(25)
-            val earlier = days.takeWhile { it.date < split }
-            val end = split.minusDays(1)
-            val first = if (earlier.lastOrNull()?.date == end) earlier
-                else earlier + com.example.githubwidget.data.Day(end, 0, 0)
-            val middle = grid(graphTop, 27, first)
-            grid(middle + 38f, 26, days.drop(earlier.size))
-        } else {
-            grid(graphTop, 53, days)
         }
         val footY = h - (if (story) 88f else if (wide) 32f else 48f)
         val statSize = when {
@@ -868,8 +825,12 @@ internal object ShareImage {
             else -> h * .066f
         }
         val statsBase = footY - (if (story) 116f else if (wide) 62f else h * .092f)
-        val ruleY = statsBase - statSize * 1.27f - (if (story) 64f else if (wide) 40f else 56f)
-        val peakY = graphBottom + (ruleY - graphBottom) * .55f + caption.textSize * .3f
+        val stripY = statsBase - statSize * 1.27f - (if (story) 64f else if (wide) 40f else 56f)
+        val ruleY = if (config.showStatsStrip) stripY else footY - caption.textSize * 1.8f
+        val graphTop = baseTop + (ruleY - stripY) * .48f
+        grid.draw(c, pad, graphTop, data, design, config, theme, p)
+        val graphBottom = graphTop + grid.height
+        val peakY = graphBottom + minOf((ruleY - graphBottom) * .55f, caption.textSize * 3f) + caption.textSize * .3f
         if (config.showPeakCallout) stats.bestDay?.let { day ->
             val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
             val peak = text(if (story) 34f else if (wide) 24f else 30f, ink, mono = true)
@@ -928,25 +889,27 @@ internal object ShareImage {
                 ColorUtils.setAlphaComponent(theme.accent, 52), 0x00000000, Shader.TileMode.CLAMP,
             )
         })
+        val story = config.format == ShareFormat.STORY
+        val wide = config.format == ShareFormat.WIDE
         val pad = 64f
-        val leftW = w * 0.56f
-        val ribbonLeft = w * 0.62f
-        val ribbonRight = w - pad
-        val ribbonTop = h * 0.08f
-        val ribbonBottom = h * 0.90f
-
-        // Right-side vertical glowing heatmap ribbon (7 columns x ~34 rows)
-        val days = data.contributions.days.takeLast(7 * 34)
-        val cols = 7
-        val rows = (days.size / cols).coerceAtLeast(1)
-        val gap = 7f
-        val cellW = (ribbonRight - ribbonLeft - gap * (cols - 1)) / cols
-        val cellH = (ribbonBottom - ribbonTop - gap * (rows - 1)) / rows
-        val cellSize = minOf(cellW, cellH)
-        val gridW = cellSize * cols + gap * (cols - 1)
-        val gridH = cellSize * rows + gap * (rows - 1)
-        val startX = ribbonLeft + (ribbonRight - ribbonLeft - gridW) / 2f
-        val startY = ribbonTop + (ribbonBottom - ribbonTop - gridH) / 2f
+        val top = if (story) 102f else if (wide) 48f else 64f
+        val bottom = h - top
+        val small = if (story) 30f else if (wide) 24f else 26f
+        val contentBottom = bottom - if (config.showBranding) small * 2.8f else 0f
+        val gridH = contentBottom - top
+        val days = data.contributions.days.takeLast(371)
+        // Choose the column count from the available aspect ratio, then align to the right margin.
+        val ribbonW = w * (if (wide) .45f else if (story) .36f else .40f)
+        val count = days.size.coerceAtLeast(1)
+        val cols = kotlin.math.sqrt(count * ribbonW / gridH).roundToInt().coerceAtLeast(1)
+        val rows = (count + cols - 1) / cols
+        val pitch = minOf(ribbonW / cols, gridH / rows)
+        val gap = pitch * .17f
+        val cellSize = pitch - gap
+        val startX = w - pad - pitch * cols + gap
+        val startY = top + (gridH - pitch * rows + gap) / 2
+        val leftEnd = startX - (if (wide) 88f else 52f)
+        val room = leftEnd - pad
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = cellSize * theme.cellRadiusFraction
         val cycles = config.twinkleSpeed.cycles
@@ -968,7 +931,7 @@ internal object ShareImage {
             val scale = 1f + 0.10f * glow
             val inset = cellSize * (1f - scale) / 2f
             c.drawRoundRect(x + inset, y + inset, x + cellSize - inset, y + cellSize - inset, r * scale, r * scale, cellPaint)
-            if (stats.bestDay?.date == day.date) {
+            if (config.showPeakCallout && stats.bestDay?.date == day.date) {
                 c.drawRoundRect(x - 3f, y - 3f, x + cellSize + 3f, y + cellSize + 3f, r + 2f, r + 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 4f
@@ -977,75 +940,70 @@ internal object ShareImage {
             }
         }
 
-        // Left column: identity, hero, archetype, evenly spaced stacked stats
-        var y = startY
         val login = data.profile?.login ?: data.contributions.username
         val name = data.profile?.displayName ?: login
+        val ink = theme.textPrimary
+        val muted = theme.textSecondary
+        val cap = text(small, muted)
+        val headerH = if (config.showProfile) small * 3.3f else 0f
         if (config.showProfile) {
-            drawAvatar(c, avatar, name, pad, y, 76f, theme.accent, theme.textPrimary)
-            val nameP = text(30f, theme.textPrimary, bold = true)
-            val loginP = text(22f, theme.textSecondary)
-            c.drawText(ellipsize(name, nameP, leftW - 104f), pad + 92f, y + 34f, nameP)
-            c.drawText(ellipsize("@$login", loginP, leftW - 104f), pad + 92f, y + 66f, loginP)
-            y += 126f
+            drawAvatar(c, avatar, name, pad, top, headerH, theme.accent, ink)
+            val x = pad + headerH + 20f
+            val nameP = text(small * 1.35f, ink, bold = true)
+            c.drawText(ellipsize(name, nameP, leftEnd - x), x, top + headerH * .43f, nameP)
+            c.drawText(ellipsize("@$login", cap, leftEnd - x), x, top + headerH * .86f, cap)
         }
-        val eyebrowP = text(22f, theme.accent, bold = true, mono = true).apply { letterSpacing = 0.12f }
-        c.drawText("${Year.now().value} IN COMMITS", pad, y, eyebrowP)
-        y += 134f
-
-        val (heroNum, heroLabel) = when (config.headline) {
-            ShareHeadline.TOTAL -> numbers.format(stats.total) to "contributions"
-            ShareHeadline.STREAK -> "${numbers.format(stats.longestStreak)}d" to "longest streak"
-            ShareHeadline.ACTIVE_DAYS -> numbers.format(stats.activeDays) to "active days"
+        val metrics = buildList {
+            if (config.showStatsStrip) addAll(summaryMetrics(stats, numbers))
+            if (config.showPeakCallout) stats.bestDay?.let { day ->
+                val date = day.date.format(DateTimeFormatter.ofPattern("MMM d"))
+                add("Peak day" to "$date · ${numbers.format(day.count)}")
+            }
         }
-        val heroP = numberPaint(124f, theme.textPrimary, bold(800)).apply { letterSpacing = -0.03f }
-        c.drawText(heroNum, pad - 4f, y, heroP)
-        y += 48f
-        c.drawText(heroLabel, pad, y, text(34f, theme.textSecondary))
-        y += 46f
+        val step = gridH * .106f
+        val statsTop = contentBottom - metrics.size * step
+        val rule = Paint().apply { color = ColorUtils.setAlphaComponent(muted, 95); strokeWidth = 2f }
+        metrics.forEachIndexed { i, (key, value) ->
+            val y = statsTop + i * step
+            c.drawLine(pad, y, leftEnd, y, rule)
+            val valP = numberPaint(small * 1.6f, ink, bold(700)).apply {
+                textAlign = Paint.Align.RIGHT
+                textSize *= minOf(1f, (room - cap.measureText(key) - 22f) / measureText(value))
+            }
+            val base = y + step * .64f
+            c.drawText(key, pad, base, cap)
+            c.drawText(value, leftEnd, base, valP)
+        }
 
+        val (value, label) = headline(config, stats, numbers)
+        val area = statsTop - top - headerH
+        val badgeH = if (config.showArchetype) small * 2.9f else 0f
+        val hero = numberPaint(minOf((area - badgeH) * .46f, room * .42f), ink, bold(800)).apply {
+            letterSpacing = -.03f
+            textSize *= minOf(1f, room / measureText(value))
+        }
+        val eyebrow = text(small * .9f, theme.accent, bold = true, mono = true)
+        val sub = text(small * 1.35f, muted)
+        val blockH = small * 3.4f + hero.descent() - hero.ascent() + badgeH
+        val y = top + headerH + (area - blockH) / 2 + small
+        c.drawText("${Year.now().value} IN COMMITS", pad, y, eyebrow)
+        val baseline = y + small * .55f - hero.ascent()
+        c.drawText(value, pad, baseline, hero)
+        val labelY = baseline + hero.descent() + small * 1.2f
+        c.drawText(label, pad, labelY, sub)
         if (config.showArchetype) {
             val arch = archetype(stats)
-            val bp = text(20f, theme.accent, bold = true, mono = true).apply { letterSpacing = 0.08f }
-            val bw = bp.measureText(arch.badge) + 36f
-            val pill = RectF(pad, y, pad + bw, y + 44f)
-            c.drawRoundRect(pill, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ColorUtils.setAlphaComponent(theme.accent, 28) })
-            c.drawRoundRect(pill, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = ColorUtils.setAlphaComponent(theme.accent, 160) })
-            c.drawText(arch.badge, pill.left + 18f, pill.centerY() + 7f, bp)
-            y += 74f
-            c.drawText(ellipsize(arch.subtitle, text(22f, theme.textSecondary), leftW - pad), pad, y, text(22f, theme.textSecondary))
-            y += 56f
-        }
-
-        if (config.showStatsStrip) {
-            val peakMonth = stats.months.maxByOrNull { it.second }?.first?.month
-                ?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
-            val busiestDay = stats.busiestWeekday?.getDisplayName(TextStyle.SHORT, Locale.getDefault()) ?: "—"
-            val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-            val rowsList = buildList {
-                add("${numbers.format(stats.longestStreak)}d" to "Longest streak")
-                add(peakMonth to "Peak month")
-                add(busiestDay to "Most active")
-                if (config.showPeakCallout && stats.bestDay != null) {
-                    add("${stats.bestDay.date.format(shortDate)} · ${stats.bestDay.count}" to "Peak day")
-                }
-            }
-            val valP = numberPaint(46f, theme.textPrimary, bold(700))
-            val capP = text(22f, theme.textSecondary)
-            val divP = Paint().apply { color = theme.tileBorder; strokeWidth = 1.5f }
-            val bottomLimit = startY + gridH - 40f
-            val stepY = ((bottomLimit - y) / rowsList.size.coerceAtLeast(1)).coerceIn(96f, 160f)
-            rowsList.forEachIndexed { idx, (v, cap) ->
-                val rowY = y + idx * stepY
-                c.drawText(v, pad, rowY, valP)
-                c.drawText(cap, pad, rowY + 32f, capP)
-                if (idx < rowsList.lastIndex) {
-                    c.drawLine(pad, rowY + 56f, leftW, rowY + 56f, divP)
-                }
-            }
+            c.drawText(arch.badge, pad, labelY + small * 1.65f, eyebrow)
+            val note = text(small * .85f, muted)
+            c.drawText(ellipsize(arch.subtitle, note, room), pad, labelY + small * 2.82f, note)
         }
         if (config.showBranding) {
-            c.drawText("GH Widgets · github.com/$login", pad, h - 72f, text(20f, theme.textSecondary, mono = true))
+            val footer = text(small * .9f, muted, mono = true)
+            c.drawText("GH Widgets", pad, bottom, footer)
+            if (config.showProfile) {
+                val handle = ellipsize("github.com/$login", footer, w - 2 * pad - footer.measureText("GH Widgets") - 32f)
+                c.drawText(handle, w - pad - footer.measureText(handle), bottom, footer)
+            }
         }
     }
 
@@ -1239,6 +1197,9 @@ internal object ShareImage {
                 isDark = !bgPreset.light,
                 textPrimary = if (bgPreset.light) 0xFF141A24.toInt() else 0xFFF6F7FB.toInt(),
                 textSecondary = if (bgPreset.light) 0xFF566275.toInt() else 0xFF9AA3B8.toInt(),
+                tileBg = if (base.isDark == bgPreset.light) {
+                    if (bgPreset.light) 0xEFFFFFFF.toInt() else 0x66000000
+                } else base.tileBg,
                 tileBorder = if (bgPreset.light) 0xFFD9DFE8.toInt() else 0x33FFFFFF,
             )
         } else {
@@ -1281,8 +1242,24 @@ internal object ShareImage {
             typeface = face
         }
 
-    private fun ellipsize(s: String, paint: TextPaint, maxWidth: Float) =
-        TextUtils.ellipsize(s, paint, maxWidth, TextUtils.TruncateAt.END).toString()
+    internal fun ellipsize(s: String, paint: TextPaint, maxWidth: Float): String {
+        if (paint.measureText(s) <= maxWidth) return s
+        val suffix = "…"
+        if (paint.measureText(suffix) > maxWidth) return ""
+        // Fit complete graphemes using the same paint and letter spacing as Canvas.
+        val boundaries = BreakIterator.getCharacterInstance().apply { setText(s) }
+        var low = 0
+        var high = s.length
+        while (low + 1 < high) {
+            val mid = (low + high) / 2
+            if (paint.measureText(s.substring(0, mid) + suffix) <= maxWidth) low = mid else high = mid
+        }
+        var end = boundaries.preceding(low + 1)
+        while (end > 0 && paint.measureText(s.substring(0, end) + suffix) > maxWidth) {
+            end = boundaries.previous()
+        }
+        return s.substring(0, end.coerceAtLeast(0)).trimEnd() + suffix
+    }
 
     private fun drawAvatar(c: Canvas, avatar: Bitmap?, name: String, x: Float, y: Float, size: Float, accent: Int, fg: Int) {
         val cx = x + size / 2f
