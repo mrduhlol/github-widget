@@ -43,6 +43,7 @@ internal object AuroraStreakPainter {
         snapshot: StreakWidgetPainter.Snapshot,
         styleRenderer: WidgetStyleRenderer? = null,
         styleTokens: WidgetStyleTokens? = null,
+        layer: WidgetRenderer.RenderLayer = WidgetRenderer.RenderLayer.ALL,
     ) {
         val save = canvas.save()
         canvas.scale(scale, scale)
@@ -73,6 +74,7 @@ internal object AuroraStreakPainter {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         val pad = WidgetRenderer.contentPaddingDp(width, height)
+            .coerceAtMost(minOf(width, height) * .2f)
         val left = pad
         val top = pad
         val cw = (width - 2 * pad).coerceAtLeast(1f)
@@ -130,7 +132,7 @@ internal object AuroraStreakPainter {
 
         // Bottom: momentum bar (+ caption row when there is room).
         val segH = t(2.5f, 5f, 6f)
-        val segGap = t(2f, 3f, 4f)
+        val segGap = minOf(t(2f, 3f, 4f), cw / (SEGMENTS * 2f))
         val barTop = bottom - segH
         val caption = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = labelFace
@@ -139,10 +141,10 @@ internal object AuroraStreakPainter {
             fontFeatureSettings = "tnum"
         }
         val showCaption = ch >= 110f
-        val captionBaseline = barTop - t(3f, 7f, 9f)
+        val captionBaseline = barTop - t(3f, 7f, 9f) - caption.descent()
         val heroGap = t(2.5f, 8f, 12f)
         val heroTop = top + pillH + heroGap
-        val heroBottom = (if (showCaption) captionBaseline - caption.textSize * .75f else barTop) - heroGap
+        val heroBottom = (if (showCaption) captionBaseline + caption.ascent() else barTop) - heroGap
         val regionH = (heroBottom - heroTop).coerceAtLeast(1f)
 
         // ── Hero fitting ───────────────────────────────────────────────────────
@@ -160,6 +162,9 @@ internal object AuroraStreakPainter {
         val capRatio = (probe.height() / 200f).takeIf { it > .3f } ?: .72f
         number.getTextBounds(digits, 0, digits.length, probe)
         val digitsLeft200 = probe.left.toFloat()
+        val digitsTop200 = probe.top.toFloat()
+        val digitsBottom200 = probe.bottom.toFloat()
+        val glyphRatio = (probe.height() / 200f).coerceAtLeast(.01f)
         val digitsW200 = probe.width().coerceAtLeast(1).toFloat()
         val plusPaint = TextPaint(number).apply { letterSpacing = 0f; textSize = 200f }
         val plusW200 = if (plus) plusPaint.measureText("+") else 0f
@@ -175,6 +180,9 @@ internal object AuroraStreakPainter {
         if (stacked && count != null) {
             val longForm = if (count == 1) "day in a row" else "days in a row"
             if (unit.measureText(longForm) <= cw) unitText = longForm
+        }
+        if (unitText.isNotEmpty() && unit.measureText(unitText) > cw) {
+            unit.textSize *= cw / unit.measureText(unitText)
         }
         var showUnit = !compact && unitText.isNotEmpty()
         val showSpark = active && !compact
@@ -193,12 +201,12 @@ internal object AuroraStreakPainter {
             val flameK = if (compact) .68f else .5f
             fun col(s: Float): Float {
                 val fh = s * capRatio * flameK
-                val flameCol = fh * if (showSpark) .98f else FLAME_ASPECT
+                val flameCol = fh * if (showSpark) (FLAME_ASPECT * 1.02f + .17f) else FLAME_ASPECT + .065f
                 return maxOf(flameCol, if (showUnit) unit.measureText(unitText) else 0f)
             }
             fun gap(s: Float) = (s * capRatio * .14f).coerceIn(3f, 14f)
             fun total(s: Float) = numW(s) + plusW(s) + gap(s) + col(s)
-            size = minOf(regionH / capRatio, maxSize).coerceAtLeast(4f)
+            size = minOf(regionH / maxOf(glyphRatio, capRatio * flameK * 1.09f), maxSize).coerceAtLeast(.1f)
             repeat(12) {
                 val w = total(size)
                 if (w <= cw) return@repeat
@@ -206,34 +214,36 @@ internal object AuroraStreakPainter {
             }
             val capH = size * capRatio
             flameH = capH * flameK
-            if (showUnit && capH < flameH + unit.textSize + 4f) showUnit = false
-            numberX = left - digitsLeft200 * size / 200f
-            baseline = heroTop + (regionH + capH) / 2f
-            flameX = left + numW(size) + plusW(size) + gap(size)
-            flameY = baseline - capH
-            unitX = flameX
+            if (showUnit && size * glyphRatio < flameH * 1.09f + unit.descent() - unit.ascent() + 4f) showUnit = false
+            val groupLeft = left + (cw - total(size)) / 2f
+            numberX = groupLeft - digitsLeft200 * size / 200f
+            baseline = heroTop + regionH / 2f - (digitsTop200 + digitsBottom200) * size / 400f
+            flameX = groupLeft + numW(size) + plusW(size) + gap(size) + flameH * .0325f
+            flameY = baseline + digitsTop200 * size / 200f + if (showSpark) flameH * .09f else 0f
+            unitX = flameX - flameH * .0325f
             unitBaseline = baseline
         } else {
             val g1 = 12f
             val g2 = 10f
-            flameH = (regionH * .16f).coerceIn(14f, 40f)
-            val capAvail = regionH - flameH - g1 - (if (showUnit) g2 + unit.textSize else 0f)
-            size = minOf(capAvail / capRatio, maxSize).coerceAtLeast(4f)
+            flameH = minOf((regionH * .16f).coerceIn(14f, 40f), cw / 1.05f)
+            val flameBlock = flameH * if (showSpark) 1.09f else 1.065f
+            val capAvail = regionH - flameBlock - g1 - (if (showUnit) g2 + unit.fontMetrics.let { it.descent - it.ascent } else 0f)
+            size = minOf(capAvail / glyphRatio, maxSize).coerceAtLeast(.1f)
             repeat(12) {
                 val w = numW(size) + plusW(size)
                 if (w <= cw) return@repeat
                 size *= (cw / w).coerceIn(.6f, .995f)
             }
-            val capH = size * capRatio
-            val unitBlock = if (showUnit) g2 + unit.textSize * .8f else 0f
-            val groupH = flameH + g1 + capH + unitBlock
+            val unitBlock = if (showUnit) g2 + unit.descent() - unit.ascent() else 0f
+            val groupH = flameBlock + g1 + size * glyphRatio + unitBlock
             val groupTop = heroTop + ((regionH - groupH) / 2f).coerceAtLeast(0f)
-            flameX = left + flameH * .04f
-            flameY = groupTop
-            numberX = left - digitsLeft200 * size / 200f
-            baseline = groupTop + flameH + g1 + capH
-            unitX = left
-            unitBaseline = baseline + g2 + unit.textSize * .8f
+            val flameExtent = flameH * if (showSpark) (FLAME_ASPECT * 1.02f + .17f) else FLAME_ASPECT
+            flameX = left + (cw - flameExtent) / 2f
+            flameY = groupTop + flameH * if (showSpark) .09f else .0325f
+            numberX = left + (cw - numW(size) - plusW(size)) / 2f - digitsLeft200 * size / 200f
+            baseline = groupTop + flameBlock + g1 - digitsTop200 * size / 200f
+            unitX = left + (cw - unit.measureText(unitText)) / 2f
+            unitBaseline = baseline + digitsBottom200 * size / 200f + g2 - unit.ascent()
         }
         val capH = size * capRatio
         val flameW = flameH * FLAME_ASPECT
@@ -245,8 +255,8 @@ internal object AuroraStreakPainter {
             canvas.clipPath(cardPath)
             paint.style = Paint.Style.FILL
             paint.color = Color.BLACK
-            val gx = left + numW(size) * .55f
-            val gy = baseline - capH * .5f
+            val gx = numberX + digitsLeft200 * size / 200f + numW(size) / 2f
+            val gy = baseline + (digitsTop200 + digitsBottom200) * size / 400f
             val outer = maxOf(capH * 2.4f, cw * .5f).coerceAtMost(hypot(width, height) * .75f)
             val boost = if (darkGround) 1f else 1.35f
             paint.shader = RadialGradient(gx, gy, outer,
@@ -278,34 +288,40 @@ internal object AuroraStreakPainter {
             paint.style = Paint.Style.FILL
         }
 
-        if (styleRenderer != null && styleTokens != null) {
-            styleRenderer.drawCardBackground(canvas, bounds, radius, 1f, design, styleTokens)
-            glow(presence)
-            styleRenderer.drawCardOverlay(canvas, bounds, radius, 1f, design, styleTokens)
-            if (styleTokens.highlightColor == 0) sheen(presence)
-        } else if (design.opacity > 0) {
-            val material = canvas.saveLayerAlpha(bounds, design.opacity * 255 / 100)
-            paint.shader = LinearGradient(0f, 0f, 0f, height,
-                ColorUtils.blendARGB(surface, Color.WHITE, .045f), surface, Shader.TileMode.CLAMP)
-            canvas.drawRoundRect(bounds, radius, radius, paint)
-            paint.shader = null
-            glow(1f)
-            if (design.opacity >= 30 && width > 1f && height > 1f) {
-                val edge = ColorUtils.blendARGB(surface, primary, .09f)
-                paint.color = if (active) ColorUtils.blendARGB(edge, glowInk, .22f) else edge
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = hairline
-                val r = (radius - hairline / 2f).coerceAtLeast(0f)
-                canvas.drawRoundRect(RectF(hairline / 2f, hairline / 2f, width - hairline / 2f, height - hairline / 2f), r, r, paint)
-                paint.style = Paint.Style.FILL
-                sheen(1f)
+        if (layer != WidgetRenderer.RenderLayer.FOREGROUND) {
+            if (styleRenderer != null && styleTokens != null) {
+                styleRenderer.drawCardBackground(canvas, bounds, radius, 1f, design, styleTokens)
+                glow(presence)
+                styleRenderer.drawCardOverlay(canvas, bounds, radius, 1f, design, styleTokens)
+                if (styleTokens.highlightColor == 0) sheen(presence)
+            } else if (design.opacity > 0) {
+                val material = canvas.saveLayerAlpha(bounds, design.opacity * 255 / 100)
+                paint.shader = LinearGradient(0f, 0f, 0f, height,
+                    ColorUtils.blendARGB(surface, Color.WHITE, .045f), surface, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, paint)
+                paint.shader = null
+                glow(1f)
+                if (design.opacity >= 30 && width > 1f && height > 1f) {
+                    val edge = ColorUtils.blendARGB(surface, primary, .09f)
+                    paint.color = if (active) ColorUtils.blendARGB(edge, glowInk, .22f) else edge
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = hairline
+                    val r = (radius - hairline / 2f).coerceAtLeast(0f)
+                    canvas.drawRoundRect(RectF(hairline / 2f, hairline / 2f, width - hairline / 2f, height - hairline / 2f), r, r, paint)
+                    paint.style = Paint.Style.FILL
+                    sheen(1f)
+                }
+                canvas.restoreToCount(material)
             }
-            canvas.restoreToCount(material)
+            if (layer == WidgetRenderer.RenderLayer.BACKGROUND) {
+                canvas.restoreToCount(save)
+                return
+            }
         }
 
         // ── Top row ────────────────────────────────────────────────────────────
         if (showEyebrow) {
-            canvas.drawText(eyebrowText, left, centeredBaseline(eyebrow, rowCenter), eyebrow)
+            canvas.drawText(eyebrowText, left, centeredBaseline(eyebrow, eyebrowText, rowCenter), eyebrow)
         }
         val pillTint: Int
         val pillEdge: Int
@@ -345,7 +361,7 @@ internal object AuroraStreakPainter {
             }
         }
         pillText.color = pillInk
-        canvas.drawText(statusLabel, pillRect.left + padX + dotGap, centeredBaseline(pillText, rowCenter), pillText)
+        canvas.drawText(statusLabel, pillRect.left + padX + dotGap, centeredBaseline(pillText, statusLabel, rowCenter), pillText)
 
         // ── Hero ───────────────────────────────────────────────────────────────
         number.textSize = size
@@ -361,7 +377,9 @@ internal object AuroraStreakPainter {
         if (plus) {
             plusPaint.textSize = size * .42f
             plusPaint.color = if (active) accentInk else muted
-            canvas.drawText("+", left + numW(size) + size * .03f, baseline - capH + plusPaint.textSize * capRatio * 1.05f, plusPaint)
+            plusPaint.getTextBounds("+", 0, 1, probe)
+            canvas.drawText("+", numberX + digitsLeft200 * size / 200f + numW(size) + size * .03f - probe.left,
+                baseline + digitsTop200 * size / 200f - probe.top, plusPaint)
         }
         drawFlame(canvas, paint, flameX, flameY, flameH, state, glowInk, muted, ground, showSpark)
         if (showUnit) canvas.drawText(unitText, unitX, unitBaseline, unit)
@@ -382,7 +400,7 @@ internal object AuroraStreakPainter {
             val label = if (cw - ratioW - 8f >= caption.measureText("LAST 7 DAYS")) "LAST 7 DAYS" else "7D"
             if (caption.measureText(label) <= cw - ratioW - 8f) canvas.drawText(label, left, captionBaseline, caption)
         }
-        val segW = ((cw - segGap * (SEGMENTS - 1)) / SEGMENTS).coerceAtLeast(1f)
+        val segW = (cw - segGap * (SEGMENTS - 1)) / SEGMENTS
         val segR = if (sharp) 0f else segH / 2f
         val seg = RectF()
         for (i in 0 until SEGMENTS) {
@@ -417,6 +435,7 @@ internal object AuroraStreakPainter {
                 if (today) {
                     // Elliptical halo hugging today's segment.
                     val halo = canvas.save()
+                    canvas.clipPath(cardPath)
                     val cx = seg.centerX()
                     val cy = seg.centerY()
                     val r = segW * .7f
@@ -505,7 +524,11 @@ internal object AuroraStreakPainter {
         }
     }
 
-    private fun centeredBaseline(paint: Paint, centerY: Float) = centerY - (paint.ascent() + paint.descent()) / 2f
+    private fun centeredBaseline(paint: Paint, text: String, centerY: Float): Float {
+        val bounds = Rect()
+        paint.getTextBounds(text, 0, text.length, bounds)
+        return centerY - bounds.exactCenterY()
+    }
 
     private fun alpha(color: Int, fraction: Float): Int =
         ColorUtils.setAlphaComponent(color, (Color.alpha(color) * fraction.coerceIn(0f, 1f)).roundToInt())

@@ -68,8 +68,8 @@ object WidgetUpdater {
         if (ids.isEmpty()) return
         Repository.init(context)
         val mgr = AppWidgetManager.getInstance(context)
-        // Widgets of the same size look identical, so each bitmap is drawn once per pass.
-        val drawn = HashMap<RenderKey, Bitmap>()
+        // Widgets of the same size look identical, so each layer pair is drawn once per pass.
+        val drawn = HashMap<RenderKey, WidgetRenderer.RenderedLayers>()
         var hasStreak = false
         for (id in ids) {
             val info = mgr.getAppWidgetInfo(id) ?: continue
@@ -230,12 +230,13 @@ object WidgetUpdater {
         context: Context,
         id: Int,
         options: Bundle?,
-        drawn: MutableMap<RenderKey, Bitmap>,
+        drawn: MutableMap<RenderKey, WidgetRenderer.RenderedLayers>,
         kind: WidgetKind,
         replayElapsedMs: Long? = null,
         fallback: SizeF = SizeF(320f, 160f),
     ): RemoteViews {
         val sizes = exactSizes(options)
+        val variantCount = if (sizes.isEmpty()) 2 else sizes.size
         val dm = context.resources.displayMetrics
         val colorVariants = if (Repository.design.value.background == Background.AUTO) 2 else 1
         // All size/color bitmaps share one RemoteViews memory allowance. Leave
@@ -243,24 +244,43 @@ object WidgetUpdater {
         val screenPixels = dm.widthPixels.toLong() * dm.heightPixels
         // Keep the repeated bitmap transfers small while the launcher displays the replay.
         val availablePixels = if (replayElapsedMs != null) minOf(screenPixels, REPLAY_PIXEL_BUDGET) else screenPixels
-        val pixelBudget = (availablePixels / colorVariants)
+        val pixelBudget = (availablePixels / (variantCount * colorVariants))
             .coerceIn(1L, 1_100_000L).toInt()
-        val landscape = isLandscape(context)
-        val activeSize = sizeDp(context, options, fallback)
-        val normalized = normalizeHostSize(
-            activeSize, dm.widthPixels / dm.density, dm.heightPixels / dm.density, dm.density, landscape,
-        )
-        if (normalized != activeSize) {
-            Log.w("GHWidget", "Corrected launcher bitmap size $activeSize to $normalized; host key retained")
+        val portrait = legacySize(options, false, fallback)
+        val landscape = legacySize(options, true, fallback)
+        fun views(size: SizeF, landscapeMode: Boolean?): RemoteViews {
+            val normalized = normalizeHostSize(
+                size, dm.widthPixels / dm.density, dm.heightPixels / dm.density, dm.density, landscapeMode,
+            )
+            if (normalized != size) {
+                Log.w("GHWidget", "Corrected launcher bitmap size $size to $normalized; host key retained")
+            }
+            return buildSize(context, id, normalized, drawn, pixelBudget, kind, replayElapsedMs)
         }
-        return buildSize(context, id, normalized, drawn, pixelBudget, kind, replayElapsedMs)
+        return if (android.os.Build.VERSION.SDK_INT >= 31 && sizes.isNotEmpty()) {
+            RemoteViews(sizes.associateWith { size ->
+                // Legacy bounds are integer dp; exact host dimensions can be fractional.
+                fun matches(bounds: SizeF) = kotlin.math.abs(size.width - bounds.width) <= 1f &&
+                    kotlin.math.abs(size.height - bounds.height) <= 1f
+                val landscapeMode = when {
+                    matches(portrait) && matches(landscape) -> isLandscape(context)
+                    matches(portrait) -> false
+                    matches(landscape) -> true
+                    else -> null
+                }
+                views(size, landscapeMode)
+            })
+        } else {
+            // Android 8–11 hosts select the appropriate variant when rotated.
+            RemoteViews(views(landscape, true), views(portrait, false))
+        }
     }
 
     private fun buildSize(
         context: Context,
         id: Int,
         size: SizeF,
-        drawn: MutableMap<RenderKey, Bitmap>,
+        drawn: MutableMap<RenderKey, WidgetRenderer.RenderedLayers>,
         pixelBudget: Int,
         kind: WidgetKind,
         replayElapsedMs: Long?,
@@ -277,22 +297,29 @@ object WidgetUpdater {
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
         fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox)) {
-            WidgetRenderer.render(
+            WidgetRenderer.renderLayers(
                 context, design, data, Repository.avatar.value, size.width, size.height, dark, placeholder,
                 Repository.numberFont.value, maxPixels = pixelBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
             )
         }
 
         val views = RemoteViews(context.packageName, R.layout.widget_root)
-        // The layout shows one image in light mode and the other in dark mode
+        // The layout shows one pair in light mode and the other in dark mode
         // (layout-night), so "Auto" follows the phone's theme instantly.
+        // Background fills edge-to-edge (fitXY); content stays 1:1 unstretched (fitCenter).
         if (design.background == Background.AUTO) {
-            views.setImageViewBitmap(R.id.widget_image_light, render(dark = false))
-            views.setImageViewBitmap(R.id.widget_image_dark, render(dark = true))
+            val light = render(dark = false)
+            val dark = render(dark = true)
+            views.setImageViewBitmap(R.id.widget_bg_light, light.background)
+            views.setImageViewBitmap(R.id.widget_image_light, light.foreground)
+            views.setImageViewBitmap(R.id.widget_bg_dark, dark.background)
+            views.setImageViewBitmap(R.id.widget_image_dark, dark.foreground)
         } else {
-            val bmp = render(dark = true) // background choice decides the colors
-            views.setImageViewBitmap(R.id.widget_image_light, bmp)
-            views.setImageViewBitmap(R.id.widget_image_dark, bmp)
+            val layers = render(dark = true) // background choice decides the colors
+            views.setImageViewBitmap(R.id.widget_bg_light, layers.background)
+            views.setImageViewBitmap(R.id.widget_image_light, layers.foreground)
+            views.setImageViewBitmap(R.id.widget_bg_dark, layers.background)
+            views.setImageViewBitmap(R.id.widget_image_dark, layers.foreground)
         }
         val queueRows = if (kind == WidgetKind.REVIEW_QUEUE) ReviewCardPainter.queueRows(inbox, size.height) else emptyList()
         val latestReview = when (kind) {
