@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0E1330"/><rect x="6" y="6" width="9" height="9" rx="2.5" fill="#006D32"/><rect x="17" y="6" width="9" height="9" rx="2.5" fill="#39D353"/><rect x="6" y="17" width="9" height="9" rx="2.5" fill="#39D353"/><rect x="17" y="17" width="9" height="9" rx="2.5" fill="#26A641"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".22"/>
+      <stop offset=".32" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".65" stop-opacity="0"/>
+      <stop offset="1" stop-opacity=".32"/>
+    </linearGradient>
+    <rect id="tile" width="9" height="9" rx="2.5"/>
+    <g id="piece">
+      <use href="#tile"/>
+      <rect x=".3" y=".3" width="8.4" height="8.4" rx="2.2" fill="none" stroke="url(#edge)" stroke-width=".6"/>
+    </g>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="#0E1330"/>
+  <use href="#piece" x="6" y="6" fill="#096D38"/>
+  <use href="#piece" x="17" y="6" fill="#35BE54"/>
+  <use href="#piece" x="6" y="17" fill="#35BE54"/>
+  <use href="#piece" x="17" y="17" fill="#249746"/>
+</svg>

@@ -87,7 +87,9 @@ export function colors(design, dark) {
     : dark ? hex("#232B55") : hex("#F1F4FF");
   const p = design.paletteId === "custom"
     ? { id: "custom", accent: design.customColor }
-    : PALETTES.find((x) => x.id === design.paletteId) || PALETTES[0];
+    : design.paletteId === "wallpaper"
+      ? { id: "wallpaper", accent: design.wallpaperAccent || "#A8C7FA" }
+      : PALETTES.find((x) => x.id === design.paletteId) || PALETTES[0];
   const accent = hex(p.accent);
   const hand = dark ? p.dark : p.light;
   const ramp = hand && !see ? hand.map(hex) : generateRamp(accent, see ? card : empty, dark);
