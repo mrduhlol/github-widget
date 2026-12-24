@@ -97,8 +97,10 @@ import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.ui.theme.ExpressiveMotion
 import com.example.githubwidget.wallpaper.HeatmapWallpaperService
 import com.example.githubwidget.widget.StreakReminderWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val PROJECT_URL = "https://github.com/mrduhlol/github-widget"
 
@@ -461,7 +463,11 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
             danger = true,
             onConfirm = {
                 confirmSignOut = false
-                Repository.signOut()
+                scope.launch {
+                    if (!withContext(Dispatchers.IO) { Repository.signOut() }) {
+                        Toast.makeText(context, "Couldn't remove the profile. Try again.", Toast.LENGTH_LONG).show()
+                    }
+                }
             },
             onDismiss = { confirmSignOut = false },
         )
