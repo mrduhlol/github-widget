@@ -4,16 +4,20 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -36,7 +40,7 @@ jobs:
         # throwaway debug key, so debug APKs can NEVER update each other
         # (Android rejects it as "package conflicts with an existing package").
         # Tagged releases below build + sign a proper release APK instead.
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
 
       - name: Verify release version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -67,7 +71,7 @@ jobs:
       # contents: write so regular branch pushes stay read-only.
 
   release:
-    needs: build
+    needs: validate
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -89,21 +93,33 @@ jobs:
           yes | "$SDKMGR" --licenses > /dev/null || true
           "$SDKMGR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Build release APK
+      - name: Build signed APK and App Bundle
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
-            umask 077
-            export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/release.p12"
-            trap 'rm -f "$RELEASE_KEYSTORE_PATH"' EXIT
-            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
-          fi
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing release signing secret: $name" >&2
+              exit 1
+            fi
+          done
+          umask 077
+          export RELEASE_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/gh-widgets-keystore.XXXXXX")"
+          trap 'rm -f "$RELEASE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
           unset RELEASE_KEYSTORE_BASE64
-          ./gradlew --no-daemon assembleRelease --stacktrace
+          ./gradlew --no-daemon assembleRelease bundleRelease --stacktrace
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: GH-widgets-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
 
       - name: Name signed release APK
         run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/gh-widgets.apk

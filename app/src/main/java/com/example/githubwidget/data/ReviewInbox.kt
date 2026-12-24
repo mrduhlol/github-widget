@@ -68,10 +68,10 @@ internal object ReviewInbox {
     }
 
     fun cached(context: Context, username: String): ReviewInboxState {
-        current.value?.takeIf { it.username == username }?.let { return it }
+        current.value?.takeIf { it.username.equals(username, ignoreCase = true) }?.let { return it }
         val results = runCatching {
             val preferences = prefs(context)
-            if (preferences.getString("username", null) != username) return@runCatching null
+            if (!preferences.getString("username", null).equals(username, ignoreCase = true)) return@runCatching null
             val json = JSONObject(preferences.getString("results", null) ?: return@runCatching null)
             ReviewResults.fromJson(json, json.getLong("fetchedAt"))
         }.getOrNull()
@@ -85,16 +85,16 @@ internal object ReviewInbox {
         context: Context,
         username: String,
         fetch: (String) -> ReviewResults,
-    ) {
-        if (!GitHubApi.isValidUsername(username)) return
-        val session = Repository.accountSession(username) ?: return
-        lock.withLock {
+    ): Boolean {
+        if (!GitHubApi.isValidUsername(username)) return true
+        val session = Repository.accountSession(username) ?: return true
+        return lock.withLock {
             val previous = cached(context, username)
-            if (!Repository.publishForAccount(username, session) { current.value = previous }) return@withLock
+            if (!Repository.publishForAccount(username, session) { current.value = previous }) return@withLock true
             if (!previous.failed && previous.results?.let {
                     System.currentTimeMillis() - it.fetchedAt in 0 until MIN_REFRESH_MS
                 } == true) {
-                return@withLock
+                return@withLock true
             }
             try {
                 val data = withContext(Dispatchers.IO) { fetch(username) }
@@ -110,10 +110,14 @@ internal object ReviewInbox {
                     prefs(context).edit().putString("username", username).putString("results", json.toString()).apply()
                     current.value = ReviewInboxState(username, data)
                 }
+                true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                Repository.publishForAccount(username, session) { current.value = previous.copy(failed = true) }
+                val active = Repository.publishForAccount(username, session) {
+                    current.value = previous.copy(failed = true)
+                }
+                !active
             }
         }
     }

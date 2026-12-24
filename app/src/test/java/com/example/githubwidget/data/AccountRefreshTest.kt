@@ -1,6 +1,7 @@
 package com.example.githubwidget.data
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -70,6 +71,39 @@ class AccountRefreshTest {
         assertEquals(original, Repository.data.value?.contributions)
         assertEquals(profile, Repository.data.value?.profile)
         assertSame(replacementAvatar, Repository.avatar.value)
+    }
+
+    @Test fun failedSnapshotWritePreservesLastSuccessfulAccount() = runBlocking {
+        val cached = original.copy(totalLastYear = 2)
+        Repository.signIn(Lookup(UserData(original, profile, 0L), null))
+        assertTrue(Repository.refresh({ cached }, { profile }, { null }))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val snapshot = context.filesDir.resolve("account_v1.cache")
+        val priorBytes = snapshot.readBytes()
+        val invalidAvatar = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { recycle() }
+        assertFalse(Repository.refresh({ original }, { profile }, { invalidAvatar }))
+        assertEquals(cached, Repository.data.value?.contributions)
+        assertTrue(snapshot.readBytes().contentEquals(priorBytes))
+        assertTrue(Repository.refreshState.value is RefreshState.Failed)
+
+        // Rebind to simulate reopening the on-disk account after the failed refresh.
+        Repository.init(object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+        })
+        assertEquals(cached, Repository.data.value?.contributions)
+        Repository.init(context)
+
+        val staging = context.filesDir.resolve("account_v1.cache.tmp")
+        assertTrue(staging.mkdir())
+        try {
+            assertFalse(Repository.signOut())
+            assertTrue(snapshot.readBytes().contentEquals(priorBytes))
+            assertEquals("octocat", Repository.username.value)
+        } finally {
+            staging.delete()
+        }
+        assertTrue(Repository.signOut())
     }
 
     @Test fun failedRefreshAfterSignOutLeavesStateIdle() = runBlocking {
