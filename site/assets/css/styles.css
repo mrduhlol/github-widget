@@ -99,3 +99,40 @@ h1{font-size:clamp(37px,10.7vw,68px);margin:14px 0 18px}
 .land{height:min(145vw,560px)}
 }
 @media(max-width:360px){.actions a{font-size:13px;padding:12px 9px}}
+:root{--bg:#070908;--green:#59ef9e;--line:#222925}
+@font-face{font-family:Mono;src:url(../fonts/JetBrainsMono-Variable.ttf)}
+.hero{display:grid;grid-template-columns:repeat(12,1fr);align-items:center;text-align:left;padding:64px 0 78px;border-bottom:1px solid var(--line)}
+.intro{grid-column:span 5;position:relative;z-index:1}
+.release,figcaption{font:500 11px Mono,monospace;letter-spacing:.1em;text-transform:uppercase}
+.release:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:10px;box-shadow:0 0 14px #59ef9e80}
+h1{font-size:min(8.3vw,109px);line-height:.99;letter-spacing:-.066em;font-weight:800;margin:24px 0}
+h1 span{display:block}
+h1 span+span{color:var(--green)}
+.intro p{margin:0;max-width:415px;font-size:clamp(16px,1.4vw,19px);color:#b4beb9}
+.actions{justify-content:start;flex-wrap:wrap}
+.button,#filters button{border-radius:100px}
+button,.button{transition:transform .2s,background .2s,color .2s}
+.button:hover{transform:translateY(-3px)}
+button:active,.button:active{transform:scale(.96)}
+figure{grid-column:span 7;position:relative;margin:0;aspect-ratio:1.17;background:radial-gradient(ellipse,#0c30209c,transparent 68%)}
+#terrain{position:absolute;width:108%;height:86%;left:-5%;top:-3%}
+figure img{position:absolute;width:56%;left:31%;bottom:7%;filter:drop-shadow(0 24px 24px #0009);transform:rotate(-6deg);border-radius:9% / 18%}
+figcaption{position:absolute;bottom:-4%;width:100%;text-align:center;color:#889990;font-size:10px}
+#widgets{padding-top:76px}
+#widgets h2{position:static;clip-path:none;width:auto;height:auto;font-size:clamp(38px,4vw,58px);padding-bottom:8px;margin-bottom:22px}
+#filters [aria-pressed=true]{background:#163527;color:var(--green)}
+.sample{background:#101512;border:1px solid var(--line)}
+@media(max-width:1000px){
+.hero{padding:46px 0}
+.intro,.hero figure{grid-column:span 6}
+.actions .button{padding:12px 15px;font-size:14px}
+}
+@media(max-width:740px){
+.hero{display:block;padding:40px 0}
+h1{font-size:min(18vw,94px);margin:16px 0}
+figure{margin:18px auto 0;max-width:470px}
+.intro small{font-size:12px}
+#widgets{padding-top:44px}
+.actions .button{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}

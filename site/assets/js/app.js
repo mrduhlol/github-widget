@@ -80,7 +80,21 @@ $('form').onsubmit=async event=>{
  } catch { $('#sync-state').textContent='Unable to load contributions. Please try again.' }
  finally { $('form button').disabled=false }
 };
-$('form').requestSubmit();
+async function initSample(){
+ const [contrib,profile,avatar]=await Promise.all([
+  getJson('assets/data/mrduhlol-contributions.json'),
+  getJson('assets/data/mrduhlol-profile.json'),
+  loadImage('assets/data/mrduhlol-avatar.png')
+ ]);
+ import('./terrain.js').then(module=>module.mount(contrib.contributions.slice(-364)));
+ if(data || $('form button').disabled) return;
+ const contributions=parseContributions(contrib,DEFAULT_USER);
+ data={username:DEFAULT_USER,profile,avatar:avatar || makeInitialsAvatar(DEFAULT_USER),contributions,stats:computeStats(contributions)};
+ draw();
+ $('#save').disabled=false;
+ $('#sync-state').textContent='Bundled sample · @mrduhlol';
+}
+initSample().catch(()=>{if(!data) $('#sync-state').textContent='Sample unavailable. Enter a username.'});
 async function getJson(url, timeout = 5500) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), timeout);
@@ -124,7 +138,7 @@ async function fetchUserData(username) {
 
   let contrib = null;
   let profile = null;
-  let live = true;
+  let live = false;
 
   try {
     const cached = sessionStorage.getItem(key);
@@ -141,20 +155,14 @@ async function fetchUserData(username) {
         getJson(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`),
         getJson(`https://api.github.com/users/${encodeURIComponent(username)}`).catch(() => ({ login: username, name: username })),
       ]);
-      if (!cRes.contributions?.length) throw Error("No contributions returned"); contrib = cRes;
+      if (!cRes.contributions?.length) throw Error("No contributions returned");
+      contrib = cRes;
+      live = true;
       profile = pRes;
       try { sessionStorage.setItem(key, JSON.stringify({ contrib, profile })); } catch {}
     } catch {
-      live = false;
-      if (username.toLowerCase() === DEFAULT_USER) {
-        [contrib, profile] = await Promise.all([
-          getJson("assets/data/mrduhlol-contributions.json"),
-          getJson("assets/data/mrduhlol-profile.json"),
-        ]);
-      } else {
-        syncEl.textContent = `Could not load @${username}. Previous preview unchanged.`;
-        return null;
-      }
+      syncEl.textContent = `Could not load @${username}. Previous preview unchanged.`;
+      return null;
     }
   }
 
@@ -180,7 +188,7 @@ async function fetchUserData(username) {
     },
     avatar,
   };
-  syncEl.textContent = live ? `Live from GitHub · @${resolved.profile.login}` : `Cached snapshot · @${resolved.profile.login}`;
+  syncEl.textContent = live ? `Public activity · @${resolved.profile.login}` : `Session cache · @${resolved.profile.login}`;
   return resolved;
 }
 

@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#0a0d0f"><title>GH Widgets — GitHub on your Android home screen</title>
 <meta name="description" content="Preview your GitHub contributions, explore Android widgets for streaks, weekly goals and pull requests, and download GH Widgets.">
 <link rel="icon" href="assets/img/favicon.svg?v=matte1">
-<link rel="stylesheet" href="assets/css/styles.css?v=night2">
-<script type="module" src="assets/js/app.js?v=night2"></script>
+<link rel="stylesheet" href="assets/css/styles.css?v=terrain">
+<script type="module" src="assets/js/app.js?v=terrain"></script>
 </head>
 <body>
 <header><a class="brand" href="#"><img width="32" height="32" src="assets/img/favicon.svg?v=matte1" alt="">GH Widgets</a>
@@ -15,12 +15,17 @@
 <main>
 <section class="hero">
 <div class="intro">
-<a class="release" href="https://github.com/mrduhlol/github-widget/releases/tag/v3.27">Release v3.27 ↗</a>
-<h1>GitHub widgets<br>for Android</h1>
-<p>See your streak, weekly goals and pull requests on your home screen.</p>
+<a class="release" href="https://github.com/mrduhlol/github-widget/releases/tag/v3.27">Android · v3.27 ↗</a>
+<h1><span>You ship.</span><span>It shows.</span></h1>
+<p>Bring your GitHub contributions, streaks and pull requests to your Android home screen.</p>
 <div class="actions"><a class="button" href="https://github.com/mrduhlol/github-widget/releases/latest/download/gh-widgets.apk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5"/></svg>Download APK</a><a class="button outline" href="#preview">Try it live ↓</a></div>
-<small>Free for Android 8.0 and up</small>
+<small>Free · Android 8+ · No sign-in for public graphs</small>
 </div>
+<figure>
+<canvas id="terrain" aria-label="Illustrative 3D landscape of 52 weeks of sample contributions"></canvas>
+<img src="assets/v327/CLASSIC.webp" alt="Classic GH Widgets home screen widget">
+<figcaption>Sample activity / 52 weeks</figcaption>
+</figure>
 </section>
 <section id="widgets">
 <h2>Widget gallery</h2>
@@ -31,7 +36,7 @@
 <section id="preview">
 <div><h2>Preview your graph</h2>
 <p>Enter a public username to preview your contribution graph.</p>
-<form><input aria-label="GitHub username" placeholder="GitHub username" maxlength="39" required pattern="[A-Za-z0-9\-]+" value="mrduhlol"><button class="button">Preview →</button></form>
+<form><input aria-label="GitHub username" placeholder="GitHub username" maxlength="39" required pattern="[A-Za-z0-9\-]+" ><button class="button">Preview →</button></form>
 <small id="sync-state" role="status"></small></div>
 <div class="sample"><canvas id="live" aria-label="Contribution widget preview"></canvas>
 <div class="controls"><select aria-label="Layout"><option value="CLASSIC">Classic</option><option value="GRAPH">Graph only</option><option value="NUMBERS">Numbers</option></select><div id="colors"></div></div><button id="save" disabled>Save activity as PNG ↓</button></div>
