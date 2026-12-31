@@ -38,6 +38,24 @@ class AccountRefreshTest {
         Repository.init(context)
     }
 
+    @Test fun futureContributionAndProfileCacheRevalidateAfterClockRollback() = runBlocking {
+        val futureTime = System.currentTimeMillis() + 86_400_000L
+        val futureProfile = profile.copy(fetchedAt = futureTime)
+        Repository.signIn(Lookup(UserData(original, futureProfile, futureTime), null))
+        try {
+            assertTrue(Repository.isStale())
+            assertTrue(Repository.isStale(maxAgeMinutes = 10))
+            val freshProfile = profile.copy(name = "Updated", fetchedAt = System.currentTimeMillis())
+            var profileFetches = 0
+            assertTrue(Repository.refresh({ original }, { profileFetches++; freshProfile }, { null }))
+            assertEquals(1, profileFetches)
+            assertEquals(freshProfile, Repository.data.value?.profile)
+            assertFalse(Repository.isStale())
+        } finally {
+            Repository.signOut()
+        }
+    }
+
     @Test fun sameUsernameSignInDiscardsAnInFlightAvatarAndGraph() = runBlocking {
         Repository.signIn(Lookup(UserData(original, profile, 0L), null))
         val staleAvatar = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
