@@ -1,4 +1,5 @@
 import {DEFAULT_DESIGN, PALETTES, renderShareImage, renderWidget, parseContributions, stats as computeStats} from './widget.js';
+import './studio.js';
 const $ = selector => document.querySelector(selector);
 const DEFAULT_USER = 'mrduhlol';
 const screens = [
@@ -86,7 +87,6 @@ async function initSample(){
   getJson('assets/data/mrduhlol-profile.json'),
   loadImage('assets/data/mrduhlol-avatar.png')
  ]);
- import('./terrain.js').then(module=>module.mount(contrib.contributions.slice(-364)));
  if(data || $('form button').disabled) return;
  const contributions=parseContributions(contrib,DEFAULT_USER);
  data={username:DEFAULT_USER,profile,avatar:avatar || makeInitialsAvatar(DEFAULT_USER),contributions,stats:computeStats(contributions)};
@@ -202,3 +202,6 @@ $('#save').onclick=()=>{
  link.href=canvas.toDataURL();
  link.click();
 };
+
+
+document.querySelectorAll('.pair button').forEach(button=>button.onclick=()=>enlarge(button.firstChild));
