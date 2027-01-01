@@ -23,7 +23,7 @@
 
 ## Exact Limitations
 
-- No physical Android device or emulator was used to test runtime install/update handoff or signing-mismatch UI.
-- Historical signing key rotation and secret updates are human-only actions and were not performed.
-- No live browser check of the site CSP or live adversarial testing against third-party endpoints was performed.
-- No automated dependency advisory scan (CVE/OSV) was run in this environment.
+- Unit tests cover pure verification helpers (`parseRelease`, `isAllowedDownloadUri`, `isOfficialReleaseAssetUri`, `parseSha256Digest`, `verifyDownloadMetadata`, `verifyArchiveMetadata`); they do **not** exercise a real signed APK install or platform signature verification on a physical Android device/emulator.
+- Historical signing key rotation and secret updates are human-only actions and were not performed; existing builds signed with the exposed key still trust it until users uninstall and reinstall.
+- Workflow actions remain pinned to mutable version tags (`@v2`–`@v5`) because live upstream SHA resolution was not performed in this pass.
+- No live browser check of the site CSP and no automated CVE/OSV dependency advisory scan were run in this environment.

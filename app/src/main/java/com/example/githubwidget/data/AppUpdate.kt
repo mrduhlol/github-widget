@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -126,6 +128,7 @@ object AppUpdate {
             u.host?.lowercase() in ALLOWED_DOWNLOAD_HOSTS
     }
 
+    private val downloadLock = Mutex()
     private val OFFICIAL_ASSET_PATH = Regex("""^/mrduhlol/github-widget/releases/download/[^/]+/.+\.apk$""", RegexOption.IGNORE_CASE)
     private val SHA256_DIGEST = Regex("""^sha256:([0-9a-fA-F]{64})$""")
     private val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
@@ -170,112 +173,145 @@ object AppUpdate {
         return null
     }
 
+    internal fun versionIdentity(raw: String): String? {
+        val version = parseVersion(raw) ?: return null
+        val core = version.core.dropLastWhile { it == BigInteger.ZERO }.ifEmpty { listOf(BigInteger.ZERO) }
+        return core.joinToString(".") + version.preRelease.joinToString(".", prefix = if (version.preRelease.isEmpty()) "" else "-")
+    }
+
+    internal fun verifyArchiveMetadata(
+        archivePackageName: String?,
+        expectedPackageName: String,
+        archiveVersionCode: Long,
+        installedVersionCode: Long,
+        archiveVersionName: String?,
+        expectedVersion: String,
+        archiveCerts: Set<String>,
+        installedCerts: Set<String>,
+    ): String? {
+        if (archivePackageName != expectedPackageName) {
+            return "Downloaded package does not match this app"
+        }
+        if (archiveVersionCode <= installedVersionCode) {
+            return "Downloaded APK is not newer than the installed version"
+        }
+        val expectedId = versionIdentity(expectedVersion)
+        val archiveId = archiveVersionName?.let(::versionIdentity)
+        if (expectedId == null || archiveId == null || archiveId != expectedId) {
+            return "Downloaded APK version does not match the selected release"
+        }
+        if (archiveCerts.isEmpty() || archiveCerts != installedCerts) {
+            return "Update signing key differs; install from the official GitHub Releases page"
+        }
+        return null
+    }
+
     /** Downloads the release APK into cacheDir/updates, verifies it, and launches the installer. */
     suspend fun downloadAndInstall(
         context: Context,
         info: AppUpdateInfo,
         onProgress: (Float?) -> Unit = {},
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val initialUri = GitHubApi.httpsUri(info.downloadUrl)
-            val startUri = checkNotNull(initialUri?.takeIf {
-                isOfficialReleaseAssetUri(it) && info.downloadUrl != info.pageUrl
-            }) {
-                "Release APK URL is invalid"
-            }
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Clean up older cached APKs so cache doesn't grow.
-            dir.listFiles()?.forEach { it.delete() }
-            val safeName = info.latestVersion.replace(Regex("[^0-9A-Za-z._-]"), "_")
-            val target = File(dir, "gh-widgets-$safeName.apk")
-
-            var currentUri: URI = startUri
-            var conn: HttpURLConnection? = null
-            try {
-                // Follow up to MAX_REDIRECTS hops, validating HTTPS + allowlisted GitHub hosts each hop.
-                for (hop in 0..MAX_REDIRECTS) {
-                    val c = (URL(currentUri.toString()).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15_000
-                        readTimeout = 30_000
-                        instanceFollowRedirects = false
-                        setRequestProperty("User-Agent", "gh-widgets-android/3")
-                    }
-                    val code = c.responseCode
-                    if (code in 300..399) {
-                        val location = c.getHeaderField("Location")
-                        c.disconnect()
-                        check(hop < MAX_REDIRECTS) { "Too many redirects" }
-                        check(!location.isNullOrBlank()) { "Redirect missing Location header" }
-                        val next = GitHubApi.httpsUri(currentUri.resolve(location).toString())
-                        check(next != null && isAllowedDownloadUri(next)) { "Disallowed redirect target" }
-                        currentUri = next
-                    } else {
-                        conn = c
-                        break
-                    }
+        downloadLock.withLock {
+            runCatching {
+                val initialUri = GitHubApi.httpsUri(info.downloadUrl)
+                val startUri = checkNotNull(initialUri?.takeIf {
+                    isOfficialReleaseAssetUri(it) && info.downloadUrl != info.pageUrl
+                }) {
+                    "Release APK URL is invalid"
                 }
-                val active = checkNotNull(conn) { "Too many redirects" }
-                if (active.responseCode !in 200..299) throw FetchError.Server(active.responseCode)
-                val total = active.contentLengthLong
-                check(total <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
-                val digest = MessageDigest.getInstance("SHA-256")
-                val header = ByteArray(4)
-                var headerCount = 0
-                var downloaded = 0L
-                onProgress(if (total > 0L) 0f else null)
-                active.inputStream.use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            downloaded += read
-                            check(downloaded <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
-                            if (headerCount < 4) {
-                                val take = minOf(4 - headerCount, read)
-                                System.arraycopy(buffer, 0, header, headerCount, take)
-                                headerCount += take
-                            }
-                            digest.update(buffer, 0, read)
-                            output.write(buffer, 0, read)
-                            if (total > 0L) {
-                                onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val target = File.createTempFile("gh-widgets-", ".apk", dir)
+
+                var currentUri: URI = startUri
+                var conn: HttpURLConnection? = null
+                try {
+                    // Follow up to MAX_REDIRECTS hops, validating HTTPS + allowlisted GitHub hosts each hop.
+                    for (hop in 0..MAX_REDIRECTS) {
+                        val c = (URL(currentUri.toString()).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 15_000
+                            readTimeout = 30_000
+                            instanceFollowRedirects = false
+                            setRequestProperty("User-Agent", "gh-widgets-android/3")
+                        }
+                        val code = c.responseCode
+                        if (code in 300..399) {
+                            val location = c.getHeaderField("Location")
+                            c.disconnect()
+                            check(hop < MAX_REDIRECTS) { "Too many redirects" }
+                            check(!location.isNullOrBlank()) { "Redirect missing Location header" }
+                            val next = GitHubApi.httpsUri(currentUri.resolve(location).toString())
+                            check(next != null && isAllowedDownloadUri(next)) { "Disallowed redirect target" }
+                            currentUri = next
+                        } else {
+                            conn = c
+                            break
+                        }
+                    }
+                    val active = checkNotNull(conn) { "Too many redirects" }
+                    if (active.responseCode !in 200..299) throw FetchError.Server(active.responseCode)
+                    val total = active.contentLengthLong
+                    check(total <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val header = ByteArray(4)
+                    var headerCount = 0
+                    var downloaded = 0L
+                    onProgress(if (total > 0L) 0f else null)
+                    active.inputStream.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                downloaded += read
+                                check(downloaded <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
+                                if (headerCount < 4) {
+                                    val take = minOf(4 - headerCount, read)
+                                    System.arraycopy(buffer, 0, header, headerCount, take)
+                                    headerCount += take
+                                }
+                                digest.update(buffer, 0, read)
+                                output.write(buffer, 0, read)
+                                if (total > 0L) {
+                                    onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                                }
                             }
                         }
                     }
+                    val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                    val problem = verifyDownloadMetadata(
+                        contentType = active.contentType,
+                        contentLength = total,
+                        downloadedBytes = downloaded,
+                        headerBytes = header.copyOf(headerCount),
+                        expectedSha256 = info.expectedSha256,
+                        actualSha256 = actualSha256,
+                    )
+                    check(problem == null) { problem!! }
+                    verifyArchive(context, target, info.latestVersion)
+                } catch (e: Throwable) {
+                    target.delete()
+                    throw e
+                } finally {
+                    conn?.disconnect()
                 }
-                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                val problem = verifyDownloadMetadata(
-                    contentType = active.contentType,
-                    contentLength = total,
-                    downloadedBytes = downloaded,
-                    headerBytes = header.copyOf(headerCount),
-                    expectedSha256 = info.expectedSha256,
-                    actualSha256 = actualSha256,
-                )
-                check(problem == null) { problem!! }
-                verifyArchive(context, target)
-            } catch (e: Throwable) {
-                target.delete()
-                if (e is CancellationException) throw e
-                throw e
-            } finally {
-                conn?.disconnect()
-            }
 
-            withContext(Dispatchers.Main) {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                withContext(Dispatchers.Main) {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(intent)
                 }
-                context.startActivity(intent)
+            }.onFailure {
+                if (it is CancellationException) throw it
             }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun verifyArchive(context: Context, file: File) {
+    private fun verifyArchive(context: Context, file: File, expectedVersion: String) {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -285,15 +321,20 @@ object AppUpdate {
         val archive = checkNotNull(pm.getPackageArchiveInfo(file.absolutePath, flags)) {
             "Downloaded file is not a valid Android package"
         }
-        check(archive.packageName == context.packageName) {
-            "Downloaded package does not match this app"
-        }
         val installed = pm.getPackageInfo(context.packageName, flags)
-        val archiveCerts = certDigests(archive)
-        val installedCerts = certDigests(installed)
-        check(archiveCerts.isNotEmpty() && archiveCerts == installedCerts) {
-            "Update signing key differs; install from the official GitHub Releases page"
-        }
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
+        val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()
+        val problem = verifyArchiveMetadata(
+            archivePackageName = archive.packageName,
+            expectedPackageName = context.packageName,
+            archiveVersionCode = archiveCode,
+            installedVersionCode = installedCode,
+            archiveVersionName = archive.versionName,
+            expectedVersion = expectedVersion,
+            archiveCerts = certDigests(archive),
+            installedCerts = certDigests(installed),
+        )
+        check(problem == null) { problem!! }
     }
 
     @Suppress("DEPRECATION")

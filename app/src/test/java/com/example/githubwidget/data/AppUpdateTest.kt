@@ -113,4 +113,46 @@ class AppUpdateTest {
         assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 100L, html, null, digest))
         assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 100L, zip, digest, "b".repeat(64)))
     }
+
+    @Test
+    fun verifyArchiveMetadataChecksPackageVersionCodeVersionNameAndCerts() {
+        val certs = setOf("a".repeat(64))
+        assertNull(
+            AppUpdate.verifyArchiveMetadata(
+                archivePackageName = "com.example.githubwidget",
+                expectedPackageName = "com.example.githubwidget",
+                archiveVersionCode = 54L,
+                installedVersionCode = 53L,
+                archiveVersionName = "3.29",
+                expectedVersion = "3.29.0",
+                archiveCerts = certs,
+                installedCerts = certs,
+            )
+        )
+        assertNotNull(
+            AppUpdate.verifyArchiveMetadata(
+                "com.evil.other", "com.example.githubwidget", 54L, 53L, "3.29", "3.29", certs, certs,
+            )
+        )
+        assertNotNull(
+            AppUpdate.verifyArchiveMetadata(
+                "com.example.githubwidget", "com.example.githubwidget", 53L, 53L, "3.29", "3.29", certs, certs,
+            )
+        )
+        assertNotNull(
+            AppUpdate.verifyArchiveMetadata(
+                "com.example.githubwidget", "com.example.githubwidget", 54L, 53L, "3.28", "3.29", certs, certs,
+            )
+        )
+        assertNotNull(
+            AppUpdate.verifyArchiveMetadata(
+                "com.example.githubwidget", "com.example.githubwidget", 54L, 53L, "3.29", "3.29", setOf("b".repeat(64)), certs,
+            )
+        )
+        assertNotNull(
+            AppUpdate.verifyArchiveMetadata(
+                "com.example.githubwidget", "com.example.githubwidget", 54L, 53L, "3.29", "3.29", emptySet(), certs,
+            )
+        )
+    }
 }
