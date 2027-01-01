@@ -115,7 +115,7 @@ internal object ReviewCardPainter {
                     inbox == null || inbox.username.isBlank() -> "Connect a GitHub profile"
                     inbox.failed && inbox.results == null -> "Couldn’t check GitHub"
                     inbox.results == null -> "Checking GitHub…"
-                    inbox.results.total == 0 -> "All caught up"
+                    inbox.results.total == 0 -> "No public review requests"
                     else -> "Open GitHub to see requests"
                 }
                 line(status, pad, minOf(height - pad - 10f, maxOf(height * .64f, pad + 30f)), interior, 17f)
@@ -127,7 +127,7 @@ internal object ReviewCardPainter {
         }
 
         private fun drawNext(request: ReviewRequest, total: Int) {
-            header("UP NEXT", total, true)
+            header("PUBLIC · UP NEXT", total, true)
             val footer = height - pad - 9f
             val hasFooter = footer - pad >= 53f
             val author = request.author?.takeIf { it.isNotBlank() && height >= 116f && interior >= 30f }
@@ -227,7 +227,7 @@ internal object ReviewCardPainter {
                 remaining -= pixels
                 edges[index + 1] = consumed / scale
             }
-            header("REVIEW QUEUE", inbox?.results?.total ?: requests.size, false, edges[1] / 2f)
+            header("PUBLIC PR QUEUE", inbox?.results?.total ?: requests.size, false, edges[1] / 2f)
             requests.forEachIndexed { index, request ->
                 val top = edges[index + 1]
                 val bottom = edges[index + 2]

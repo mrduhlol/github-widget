@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
+import android.util.Log
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.widget.RefreshWorker
@@ -28,8 +29,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 
 sealed interface RefreshState {
@@ -58,6 +65,7 @@ object Repository {
     private const val KEY_DESIGN = "design_v3"
     private const val KEY_REFRESH_HOURS = "refresh_hours"
     private const val KEY_NUMBER_FONT = "number_font"
+    private const val SNAPSHOT_FILE = "account_v1.cache"
     private const val CACHE_FILE = "contributions_v3.json"
     private const val AVATAR_FILE = "avatar_v4.cache"
 
@@ -103,18 +111,25 @@ object Repository {
     @Synchronized
     fun init(context: Context) {
         if (initialized && app === context.applicationContext) return
-        app = context.applicationContext
-        val prefs = prefs()
-        _username.value = prefs.getString(KEY_USERNAME, "").orEmpty()
-        _savedAccounts.value = loadSavedAccounts(prefs, _username.value)
-        _design.value = WidgetDesign.fromJson(prefs.getString(KEY_DESIGN, null))
-        _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
-        _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
-        _data.value = readCache()?.takeIf { it.contributions.username.equals(_username.value, true) }
-        if (_data.value != null) {
-            _avatar.value = readAvatar(_username.value)
+        synchronized(accountLock) {
+            app = context.applicationContext
+            accountGeneration++
+            cachedAccountGeneration = 0L
+            val prefs = prefs()
+            val file = File(app.filesDir, SNAPSHOT_FILE)
+            val snapshot = if (file.exists()) readSnapshot(file) else readPreviousAccount()
+            val login = snapshot?.data?.contributions?.username
+                ?: if (file.exists()) "" else prefs.getString(KEY_USERNAME, "").orEmpty()
+            _username.value = login
+            _savedAccounts.value = loadSavedAccounts(prefs, login)
+            _design.value = WidgetDesign.fromJson(prefs.getString(KEY_DESIGN, null))
+            _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
+            _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
+            _data.value = snapshot?.data
+            _avatar.value = snapshot?.avatar
+            _refreshState.value = RefreshState.Idle
+            initialized = true
         }
-        initialized = true
     }
 
     val hasUser: Boolean get() = _username.value.isNotBlank()
@@ -136,7 +151,15 @@ object Repository {
         }
         try {
             val lookup = coroutineScope {
-                val contributions = async { fetchContributions(name) }
+                val contributions = async {
+                    try {
+                        Result.success(fetchContributions(name))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
                 val profile = try {
                     fetchProfile(name)
                 } catch (e: CancellationException) {
@@ -144,9 +167,14 @@ object Repository {
                 } catch (_: Exception) {
                     null // Profile metadata is optional, including when GitHub rate-limits it.
                 }
-                val c = contributions.await()
+                val calendar = contributions.await()
+                val c = calendar.getOrElse { failure ->
+                    if (profile == null) throw failure
+                    Contributions(profile.login, 0, emptyList())
+                }
                 val avatar = profile?.let { fetchAvatar(it.avatarUrl) }
-                Lookup(UserData(c.copy(username = profile?.login ?: c.username), profile, System.currentTimeMillis()), avatar)
+                val fetchedAt = if (calendar.isSuccess) System.currentTimeMillis() else 0L
+                Lookup(UserData(c.copy(username = profile?.login ?: c.username), profile, fetchedAt), avatar)
             }
             Result.success(lookup)
         } catch (e: CancellationException) {
@@ -163,7 +191,6 @@ object Repository {
             accountGeneration++
             val updatedAccounts = addSavedAccountLocked(login)
             prefs().edit()
-                .putString(KEY_USERNAME, login)
                 .putString(KEY_SAVED_ACCOUNTS, encodeSavedAccounts(updatedAccounts))
                 .apply()
             _username.value = login
@@ -174,29 +201,32 @@ object Repository {
             accountGeneration
         }
         scope.launch {
-            synchronized<Unit>(accountLock) {
+            synchronized(accountLock) {
                 if (generation != accountGeneration) return@launch
-                if (cachedAccountGeneration != generation) {
-                    writeAvatar(login, lookup.avatar)
-                    writeCache(lookup.data)
+                val retry = if (cachedAccountGeneration == generation) {
+                    false
+                } else if (persistSnapshot(lookup)) {
                     cachedAccountGeneration = generation
+                    lookup.data.fetchedAt == 0L
+                } else {
+                    _refreshState.value = RefreshState.Failed("Couldn't save GitHub activity. Trying again soon.")
+                    true
+                }
+                if (retry || WidgetUpdater.reviewInboxIds(app).isNotEmpty()) {
+                    RefreshWorker.runOnce(app, followUp = true)
                 }
             }
             WidgetUpdater.updateAll(app)
         }
         RefreshWorker.schedule(app, _refreshHours.value)
-        if (WidgetUpdater.reviewInboxIds(app).isNotEmpty()) RefreshWorker.runOnce(app)
     }
 
     /** Forgets the account and its cached data. The design is kept. */
-    fun signOut() {
+    fun signOut(): Boolean {
         synchronized(accountLock) {
+            if (!persistSnapshot(null)) return false
             accountGeneration++
-            prefs().edit().remove(KEY_USERNAME).apply()
-            contributionsFile().delete()
-            File(app.filesDir, "$CACHE_FILE.tmp").delete()
-            app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE).edit().remove("data_json").apply()
-            writeAvatar("", null)
+            widgetJob?.cancel()
             ReviewInbox.clear(app)
             _username.value = ""
             _data.value = null
@@ -206,13 +236,17 @@ object Repository {
             StreakRolloverWorker.cancel(app)
         }
         scope.launch { WidgetUpdater.updateAll(app) }
+        return true
     }
 
     /** Switches to another saved GitHub account by fetching its latest data and signing in. */
     suspend fun switchAccount(username: String): Result<Lookup> {
         val cleaned = GitHubApi.cleanUsername(username)
-        if (cleaned.equals(_username.value, ignoreCase = true) && _data.value != null) {
-            return Result.success(Lookup(_data.value!!, _avatar.value))
+        synchronized(accountLock) {
+            val current = _data.value
+            if (current != null && cleaned.equals(_username.value, ignoreCase = true)) {
+                return Result.success(Lookup(current, _avatar.value))
+            }
         }
         val result = lookup(cleaned)
         result.onSuccess { signIn(it) }
@@ -245,6 +279,17 @@ object Repository {
 
     private fun encodeSavedAccounts(accounts: List<String>): String = accounts.joinToString(",")
 
+    internal data class AccountSnapshot(
+        val username: String,
+        val data: UserData?,
+        val avatar: Bitmap?,
+        val refreshState: RefreshState,
+    )
+
+    internal fun snapshot(): AccountSnapshot = synchronized(accountLock) {
+        AccountSnapshot(_username.value, _data.value, _avatar.value, _refreshState.value)
+    }
+
     internal fun scheduleForSignedInAccount(schedule: () -> Unit) {
         synchronized(accountLock) {
             if (hasUser) schedule()
@@ -255,8 +300,11 @@ object Repository {
 
     /** True when the cached data is older than [maxAgeMinutes] (or missing). */
     fun isStale(maxAgeMinutes: Long = 30): Boolean {
-        val at = _data.value?.fetchedAt ?: return true
-        return System.currentTimeMillis() - at > maxAgeMinutes * 60_000
+        val snapshot = snapshot()
+        val data = snapshot.data ?: return true
+        return data.fetchedAt == 0L ||
+            (snapshot.avatar == null && !data.profile?.avatarUrl.isNullOrEmpty()) ||
+            System.currentTimeMillis() - data.fetchedAt > maxAgeMinutes * 60_000
     }
 
     /** Fire-and-forget refresh used by the UI (pull to refresh, app open). */
@@ -266,24 +314,27 @@ object Repository {
         }
     }
 
-    internal suspend fun refreshWidgets(): Boolean = coroutineScope {
+    internal enum class RefreshOutcome { UPDATED, SKIPPED, TRANSIENT_FAILURE, PERMANENT_FAILURE }
+
+    internal suspend fun refreshWidgets(): RefreshOutcome = coroutineScope {
         val inboxIds = WidgetUpdater.reviewInboxIds(app)
-        if (inboxIds.isNotEmpty()) launch {
-            ReviewInbox.refresh(app, username.value)
+        val review = if (inboxIds.isEmpty()) null else async {
+            val refreshed = ReviewInbox.refresh(app, username.value)
             WidgetUpdater.update(app, inboxIds)
+            refreshed
         }
-        refresh()
+        val outcome = refreshFromNetwork(excludeReviewWidgets = true)
+        if (review?.await() == false) RefreshOutcome.TRANSIENT_FAILURE else outcome
     }
 
-    /**
-     * Downloads fresh data and repaints the widgets. On failure the old data
-     * stays on screen and [refreshState] carries a friendly message.
-     */
-    suspend fun refresh(): Boolean = refresh(
-        GitHubApi::fetchContributions,
-        GitHubApi::fetchProfile,
-        { GitHubApi.fetchAvatar(it) },
-    )
+    private suspend fun refreshFromNetwork(excludeReviewWidgets: Boolean = false): RefreshOutcome =
+        refreshAccount(
+            GitHubApi::fetchContributions, GitHubApi::fetchProfile, { GitHubApi.fetchAvatar(it) },
+            excludeReviewWidgets,
+        )
+
+    /** Downloads fresh data and repaints widgets, retaining the last snapshot on failure. */
+    suspend fun refresh(): Boolean = refreshFromNetwork() == RefreshOutcome.UPDATED
 
     private data class RefreshAccount(
         val name: String,
@@ -296,10 +347,17 @@ object Repository {
         fetchContributions: (String) -> Contributions,
         fetchProfile: (String) -> Profile,
         fetchAvatar: (String) -> Bitmap?,
-    ): Boolean = fetchLock.withLock {
+    ): Boolean = refreshAccount(fetchContributions, fetchProfile, fetchAvatar) == RefreshOutcome.UPDATED
+
+    private suspend fun refreshAccount(
+        fetchContributions: (String) -> Contributions,
+        fetchProfile: (String) -> Profile,
+        fetchAvatar: (String) -> Bitmap?,
+        excludeReviewWidgets: Boolean = false,
+    ): RefreshOutcome = fetchLock.withLock {
         val account = synchronized(accountLock) {
             val name = _username.value
-            if (name.isBlank()) return false
+            if (name.isBlank()) return RefreshOutcome.SKIPPED
             _refreshState.value = RefreshState.Loading
             RefreshAccount(name, accountGeneration, _data.value?.profile, _avatar.value != null)
         }
@@ -321,20 +379,16 @@ object Repository {
                 val fresh = UserData(contributions, profile, System.currentTimeMillis())
                 synchronized(accountLock) {
                     ensureActive()
-                    if (account.generation != accountGeneration) return@withContext false
-                    if (avatar != null) {
-                        _avatar.value = avatar
-                    }
-                    if (avatar != null || cachedAccountGeneration != account.generation) {
-                        writeAvatar(account.name, _avatar.value)
-                    }
-                    writeCache(fresh)
+                    if (account.generation != accountGeneration) return@withContext RefreshOutcome.SKIPPED
+                    val snapshot = Lookup(fresh, avatar ?: _avatar.value)
+                    if (!persistSnapshot(snapshot)) throw IOException("Couldn't save GitHub activity.")
                     cachedAccountGeneration = account.generation
                     _data.value = fresh
+                    _avatar.value = snapshot.avatar
                     _refreshState.value = RefreshState.Idle
                 }
-                WidgetUpdater.updateAll(app)
-                true
+                repaintAfterRefresh(excludeReviewWidgets)
+                RefreshOutcome.UPDATED
             }
         } catch (e: CancellationException) {
             synchronized<Unit>(accountLock) {
@@ -343,16 +397,26 @@ object Repository {
             throw e
         } catch (e: Exception) {
             val missingData = synchronized(accountLock) {
-                if (account.generation != accountGeneration) return false
+                if (account.generation != accountGeneration) return RefreshOutcome.SKIPPED
                 _refreshState.value = RefreshState.Failed(
-                    (e as? FetchError)?.message ?: FetchError.Offline.message
+                    when (e) {
+                        is FetchError -> e.message
+                        is IOException -> "Couldn't save GitHub activity. Trying again soon."
+                        else -> FetchError.Offline.message
+                    }
                 )
                 _data.value == null
             }
-            if (missingData) WidgetUpdater.updateAll(app)
+            if (missingData) repaintAfterRefresh(excludeReviewWidgets)
             else WidgetUpdater.update(app, WidgetUpdater.streakIds(app))
-            false
+            if (e is FetchError.NotFound) RefreshOutcome.PERMANENT_FAILURE else RefreshOutcome.TRANSIENT_FAILURE
         }
+    }
+
+    private fun repaintAfterRefresh(excludeReviewWidgets: Boolean) {
+        val ids = WidgetUpdater.widgetIds(app)
+        val reviewIds = if (excludeReviewWidgets) WidgetUpdater.reviewInboxIds(app).toSet() else emptySet()
+        WidgetUpdater.update(app, ids.filterNot { it in reviewIds }.toIntArray())
     }
 
     fun clearError() = synchronized<Unit>(accountLock) {
@@ -398,7 +462,7 @@ object Repository {
 
     private fun contributionsFile() = AtomicFile(File(app.filesDir, CACHE_FILE))
 
-    private fun writeCache(d: UserData) {
+    private fun encodeData(d: UserData): ByteArray {
         val days = JSONArray()
         d.contributions.days.forEach {
             days.put(JSONArray().put(it.date.toString()).put(it.count).put(it.level))
@@ -415,17 +479,69 @@ object Repository {
                     it.socialLinks.forEach { link -> put(JSONObject().put("label", link.label).put("url", link.url)) }
                 }))
         }
-        runCatching {
-            val file = contributionsFile()
-            val output = file.startWrite()
-            try {
-                output.write(root.toString().toByteArray(Charsets.UTF_8))
-                file.finishWrite(output)
-            } catch (failure: Exception) {
-                file.failWrite(output)
-                throw failure
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    // A single replacement publishes the complete account, including its avatar, or a signed-out marker.
+    // Both paths preserve the previous file if encoding, syncing, or the atomic rename fails.
+    private fun persistSnapshot(snapshot: Lookup?): Boolean {
+        val file = File(app.filesDir, SNAPSHOT_FILE)
+        val staging = File(app.filesDir, "$SNAPSHOT_FILE.tmp")
+        try {
+            FileOutputStream(staging).use { stream ->
+                val output = DataOutputStream(stream)
+                if (snapshot == null) {
+                    output.writeInt(0)
+                } else {
+                    val graph = encodeData(snapshot.data)
+                    output.writeInt(graph.size)
+                    output.write(graph)
+                    val avatar = snapshot.avatar
+                    output.writeBoolean(avatar != null)
+                    if (avatar != null) {
+                        if (avatar.isRecycled || !avatar.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                            throw IOException("Avatar encoding failed")
+                        }
+                    }
+                }
+                output.flush()
+                stream.fd.sync()
             }
+            Files.move(staging.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Exception) {
+            Log.w("GHWidget", "Could not save account snapshot", e)
+            if (staging.isFile) staging.delete()
+            return false
         }
+
+        // Readers prefer the new file even if interruption delays this legacy cleanup.
+        if (prefs().contains(KEY_USERNAME)) prefs().edit().remove(KEY_USERNAME).apply()
+        contributionsFile().delete()
+        File(app.filesDir, "$CACHE_FILE.tmp").delete()
+        avatarFile().delete()
+        File(app.filesDir, "avatar.png").delete()
+        val legacyPrefs = app.getSharedPreferences("gh_widget_cache", Context.MODE_PRIVATE)
+        if (legacyPrefs.contains("data_json")) legacyPrefs.edit().remove("data_json").apply()
+        return true
+    }
+
+    private fun readSnapshot(file: File): Lookup? = runCatching {
+        DataInputStream(file.inputStream().buffered()).use { input ->
+            val size = input.readInt()
+            if (size == 0) return null
+            check(size > 0 && size < file.length())
+            val bytes = ByteArray(size)
+            input.readFully(bytes)
+            val data = decodeData(bytes.toString(Charsets.UTF_8))
+            Lookup(data, if (input.readBoolean()) BitmapFactory.decodeStream(input) else null)
+        }
+    }.getOrNull()
+
+    private fun readPreviousAccount(): Lookup? {
+        val login = prefs().getString(KEY_USERNAME, "").orEmpty()
+        if (login.isBlank()) return null
+        val data = readCache()?.takeIf { it.contributions.username.equals(login, ignoreCase = true) } ?: return null
+        return Lookup(data, readAvatar(login))
     }
 
     private fun readCache(): UserData? = runCatching {
@@ -434,6 +550,10 @@ object Repository {
         } catch (_: FileNotFoundException) {
             return readLegacyCache()
         }
+        decodeData(json)
+    }.getOrNull()
+
+    private fun decodeData(json: String): UserData {
         val root = JSONObject(json)
         val arr = root.getJSONArray("days")
         val days = List(arr.length()) { i ->
@@ -441,7 +561,7 @@ object Repository {
             Day(LocalDate.parse(e.getString(0)), e.getInt(1), e.getInt(2))
         }
         val p = root.optJSONObject("profile")
-        UserData(
+        return UserData(
             Contributions(root.getString("username"), root.optInt("total"), days),
             p?.let {
                 val links = it.optJSONArray("socialLinks")
@@ -459,7 +579,7 @@ object Repository {
             },
             root.optLong("fetchedAt"),
         )
-    }.getOrNull()
+    }
 
     /** Reads the v2 cache so upgraders see their graph instantly. */
     private fun readLegacyCache(): UserData? = runCatching {
@@ -489,33 +609,11 @@ object Repository {
             true
         }
 
-    private fun avatarFile() = android.util.AtomicFile(File(app.filesDir, AVATAR_FILE))
+    private fun avatarFile() = AtomicFile(File(app.filesDir, AVATAR_FILE))
 
     private fun readAvatar(username: String): Bitmap? = runCatching {
-        java.io.DataInputStream(avatarFile().openRead()).use {
+        DataInputStream(avatarFile().openRead()).use {
             if (it.readUTF().equals(username, ignoreCase = true)) BitmapFactory.decodeStream(it) else null
         }
     }.getOrNull()
-
-    private fun writeAvatar(username: String, bmp: Bitmap?) {
-        val file = avatarFile()
-        File(app.filesDir, "avatar.png").delete()
-        if (bmp == null) {
-            file.delete()
-            return
-        }
-        runCatching {
-            val output = file.startWrite()
-            try {
-                val record = java.io.DataOutputStream(output)
-                record.writeUTF(username)
-                check(bmp.compress(Bitmap.CompressFormat.PNG, 100, record))
-                record.flush()
-                file.finishWrite(output)
-            } catch (failure: Exception) {
-                file.failWrite(output)
-                throw failure
-            }
-        }
-    }
 }

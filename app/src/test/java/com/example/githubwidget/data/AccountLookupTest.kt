@@ -39,6 +39,16 @@ class AccountLookupTest {
         assertNull(lookup.avatar)
     }
 
+    @Test fun publicProfileAllowsSetupDuringCalendarOutage() = runBlocking {
+        val profile = Profile("octocat", null, "https://example.com/avatar.png")
+        val lookup = Repository.lookup(
+            "octocat", { throw FetchError.Offline }, { profile }, { null },
+        ).getOrThrow()
+        assertSame(profile, lookup.data.profile)
+        assertEquals(calendar, lookup.data.contributions)
+        assertEquals(0L, lookup.data.fetchedAt)
+    }
+
     @Test fun cancelledLookupPropagatesCancellation() {
         assertThrows(CancellationException::class.java) {
             runBlocking {

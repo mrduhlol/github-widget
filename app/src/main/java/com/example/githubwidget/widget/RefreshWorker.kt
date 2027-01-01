@@ -19,9 +19,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         Repository.init(applicationContext)
         if (!Repository.hasUser) return Result.success()
-        val refreshed = Repository.refreshWidgets()
-        // Retry a failed first fetch before falling back to the periodic schedule.
-        return if (!refreshed && Repository.hasUser && Repository.data.value == null && runAttemptCount < 2) {
+        val outcome = Repository.refreshWidgets()
+        return if (outcome == Repository.RefreshOutcome.TRANSIENT_FAILURE && runAttemptCount + 1 < MAX_ATTEMPTS) {
             Result.retry()
         } else {
             Result.success()
@@ -31,6 +30,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     companion object {
         private const val PERIODIC = "refresh_periodic"
         private const val ONCE = "refresh_once"
+        private const val MAX_ATTEMPTS = 3
 
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -46,10 +46,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
 
         /** Refresh as soon as the network allows (e.g. a widget was just added). */
-        fun runOnce(context: Context) = Repository.scheduleForSignedInAccount {
+        fun runOnce(context: Context, followUp: Boolean = false) = Repository.scheduleForSignedInAccount {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ONCE,
-                ExistingWorkPolicy.KEEP,
+                if (followUp) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(online).build(),
             )
         }

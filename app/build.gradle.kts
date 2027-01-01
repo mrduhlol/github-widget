@@ -16,23 +16,25 @@ android {
         versionName = "3.27"
     }
 
-    // Prefer CI/env signing secrets when provided; falls back to the repo keystore
-    // until keystore/release.p12 is migrated out of git.
-    signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotEmpty() } ?: rootProject.file("keystore/release.p12").path)
-            storeType = "PKCS12"
-            storePassword = System.getenv("RELEASE_STORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "gh-widgets-release"
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "ghwidgets"
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "gh-widgets-release"
-        }
+    val releaseSigning = listOf(
+        "RELEASE_KEYSTORE_PATH", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD",
+    ).map { name ->
+        providers.environmentVariable(name).orElse(providers.gradleProperty(name)).orNull
     }
+
+    val releaseConfig = if (releaseSigning.all { !it.isNullOrBlank() }) {
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(requireNotNull(releaseSigning[0]))
+            storeType = "PKCS12"
+            storePassword = releaseSigning[1]
+            keyAlias = releaseSigning[2]
+            keyPassword = releaseSigning[3]
+        }
+    } else null
 
     buildTypes {
         release {
-            // Persistent repo keystore so every release carries the same
-            // signature and installs cleanly over the previous version.
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = releaseConfig
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

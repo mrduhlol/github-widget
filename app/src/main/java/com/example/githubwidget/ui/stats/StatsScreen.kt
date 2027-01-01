@@ -47,8 +47,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -94,6 +94,8 @@ import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -151,10 +153,14 @@ private fun StatsContent(
         val palette = Palettes.colors(context, design.copy(opacity = 100), dark)
         listOf(emptyCell) + palette.levels.drop(1).map { Color(it) }
     }
-    val now by produceState(System.currentTimeMillis()) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        now = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
         while (true) {
             delay(30_000)
-            value = System.currentTimeMillis()
+            now = System.currentTimeMillis()
         }
     }
     val today = Instant.ofEpochMilli(now).atOffset(ZoneOffset.UTC).toLocalDate()
