@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -629,6 +631,10 @@ private fun MonthsCard(stats: Stats) {
 @Composable
 private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: WidgetDesign, numberFont: NumberFont) {
     var showStudio by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportingCsv by remember { mutableStateOf(false) }
+    var csvFailed by remember { mutableStateOf(false) }
     SectionCard(title = "Share") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -642,7 +648,7 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
             Column(Modifier.weight(1f)) {
                 Text("Share your year", style = MaterialTheme.typography.titleMedium, color = AppTheme.colors.textPrimary)
                 Text(
-                    "Customize templates, format, and stats in Share Studio before posting.",
+                    "Customize templates and stats in Share Studio, or export daily counts as a CSV.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -654,6 +660,27 @@ private fun ShareCard(data: UserData, avatar: android.graphics.Bitmap?, design: 
             icon = Icons.Rounded.Share,
             onClick = { showStudio = true },
         )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                exportingCsv = true
+                csvFailed = false
+                scope.launch {
+                    try {
+                        csvFailed = !ShareImage.shareCsv(context, data.contributions.days)
+                    } finally {
+                        exportingCsv = false
+                    }
+                }
+            },
+            enabled = !exportingCsv && data.contributions.days.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(if (exportingCsv) "Preparing CSV…" else "Share CSV")
+        }
+        if (csvFailed) {
+            Text("Couldn’t share contribution data. Try again.", color = MaterialTheme.colorScheme.error)
+        }
     }
     if (showStudio) {
         ShareStudioSheet(

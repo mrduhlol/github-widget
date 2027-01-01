@@ -35,6 +35,7 @@ import com.example.githubwidget.widget.GraphPainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.Year
@@ -331,6 +332,46 @@ internal object ShareImage {
             if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
         }.isSuccess
+    }
+
+    internal fun contributionCsv(days: List<Day>): String = buildString {
+        append("date,count\r\n")
+        for (day in days.distinctBy { it.date }.sortedBy { it.date }) {
+            append(day.date).append(',').append(day.count).append("\r\n")
+        }
+    }
+
+    suspend fun shareCsv(context: Context, days: List<Day>): Boolean {
+        val file = withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+            var export: File? = null
+            try {
+                val target = File.createTempFile("github-contributions-", ".csv", dir)
+                export = target
+                target.writeText(contributionCsv(days))
+                target
+            } catch (_: IOException) {
+                export?.delete()
+                null
+            }
+        } ?: return false
+
+        return try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(send, "Share contribution data")
+            if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            true
+        } catch (_: RuntimeException) {
+            withContext(Dispatchers.IO) { file.delete() }
+            false
+        }
     }
 
     fun render(
