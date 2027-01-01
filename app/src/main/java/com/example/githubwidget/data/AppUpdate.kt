@@ -2,6 +2,8 @@ package com.example.githubwidget.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 
 /** Info about a newer release on GitHub, if one exists. */
 data class AppUpdateInfo(
@@ -19,6 +22,7 @@ data class AppUpdateInfo(
     val downloadUrl: String,
     val pageUrl: String,
     val notes: String?,
+    val expectedSha256: String? = null,
 )
 
 /**
@@ -65,11 +69,13 @@ object AppUpdate {
         val page = checkNotNull(githubUrl(root.optString("html_url"))?.takeIf {
             it.path == "/mrduhlol/github-widget/releases/tag/$tag" && it.query == null && it.fragment == null
         }) { "Release page is invalid" }
+        val asset = findApkAsset(root, tag)
         return AppUpdateInfo(
             latestVersion = tag.trimStart('v', 'V'),
-            downloadUrl = apkUrl(root, tag) ?: page.toString(),
+            downloadUrl = asset?.first ?: page.toString(),
             pageUrl = page.toString(),
             notes = (root.opt("body") as? String)?.takeIf { it.isNotBlank() },
+            expectedSha256 = asset?.second,
         )
     }
 
@@ -120,7 +126,51 @@ object AppUpdate {
             u.host?.lowercase() in ALLOWED_DOWNLOAD_HOSTS
     }
 
-    /** Downloads the release APK into cacheDir/updates and launches Android's package installer. */
+    private val OFFICIAL_ASSET_PATH = Regex("""^/mrduhlol/github-widget/releases/download/[^/]+/.+\.apk$""", RegexOption.IGNORE_CASE)
+    private val SHA256_DIGEST = Regex("""^sha256:([0-9a-fA-F]{64})$""")
+    private val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+
+    internal fun isOfficialReleaseAssetUri(uri: URI?): Boolean {
+        val u = uri ?: return false
+        return u.scheme.equals("https", ignoreCase = true) &&
+            u.host.equals("github.com", ignoreCase = true) &&
+            (u.port == -1 || u.port == 443) &&
+            u.rawUserInfo == null &&
+            u.query == null &&
+            u.fragment == null &&
+            OFFICIAL_ASSET_PATH.matches(u.path.orEmpty())
+    }
+
+    internal fun parseSha256Digest(raw: String?): String? =
+        raw?.trim()?.let { SHA256_DIGEST.matchEntire(it)?.groupValues?.get(1)?.lowercase() }
+
+    internal fun verifyDownloadMetadata(
+        contentType: String?,
+        contentLength: Long,
+        downloadedBytes: Long,
+        headerBytes: ByteArray,
+        expectedSha256: String?,
+        actualSha256: String,
+    ): String? {
+        if (contentType != null && contentType.startsWith("text/html", ignoreCase = true)) {
+            return "Downloaded file is HTML, not an APK"
+        }
+        if (downloadedBytes <= 0L) return "Downloaded APK is empty"
+        if (contentLength > 0L && downloadedBytes != contentLength) return "Downloaded APK is incomplete"
+        if (headerBytes.size < 4 || !headerBytes.copyOfRange(0, 4).contentEquals(ZIP_MAGIC)) {
+            return "Downloaded file is not a valid APK archive"
+        }
+        if (expectedSha256 != null) {
+            val expected = expectedSha256.lowercase().toByteArray(Charsets.US_ASCII)
+            val actual = actualSha256.lowercase().toByteArray(Charsets.US_ASCII)
+            if (!MessageDigest.isEqual(expected, actual)) {
+                return "Downloaded APK failed SHA-256 verification"
+            }
+        }
+        return null
+    }
+
+    /** Downloads the release APK into cacheDir/updates, verifies it, and launches the installer. */
     suspend fun downloadAndInstall(
         context: Context,
         info: AppUpdateInfo,
@@ -129,8 +179,7 @@ object AppUpdate {
         runCatching {
             val initialUri = GitHubApi.httpsUri(info.downloadUrl)
             val startUri = checkNotNull(initialUri?.takeIf {
-                isAllowedDownloadUri(it) && info.downloadUrl != info.pageUrl &&
-                    it.path.endsWith(".apk", ignoreCase = true)
+                isOfficialReleaseAssetUri(it) && info.downloadUrl != info.pageUrl
             }) {
                 "Release APK URL is invalid"
             }
@@ -169,6 +218,9 @@ object AppUpdate {
                 if (active.responseCode !in 200..299) throw FetchError.Server(active.responseCode)
                 val total = active.contentLengthLong
                 check(total <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
+                val digest = MessageDigest.getInstance("SHA-256")
+                val header = ByteArray(4)
+                var headerCount = 0
                 var downloaded = 0L
                 onProgress(if (total > 0L) 0f else null)
                 active.inputStream.use { input ->
@@ -179,6 +231,12 @@ object AppUpdate {
                             if (read <= 0) break
                             downloaded += read
                             check(downloaded <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
+                            if (headerCount < 4) {
+                                val take = minOf(4 - headerCount, read)
+                                System.arraycopy(buffer, 0, header, headerCount, take)
+                                headerCount += take
+                            }
+                            digest.update(buffer, 0, read)
                             output.write(buffer, 0, read)
                             if (total > 0L) {
                                 onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
@@ -186,8 +244,20 @@ object AppUpdate {
                         }
                     }
                 }
-            } catch (e: Exception) {
+                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                val problem = verifyDownloadMetadata(
+                    contentType = active.contentType,
+                    contentLength = total,
+                    downloadedBytes = downloaded,
+                    headerBytes = header.copyOf(headerCount),
+                    expectedSha256 = info.expectedSha256,
+                    actualSha256 = actualSha256,
+                )
+                check(problem == null) { problem!! }
+                verifyArchive(context, target)
+            } catch (e: Throwable) {
                 target.delete()
+                if (e is CancellationException) throw e
                 throw e
             } finally {
                 conn?.disconnect()
@@ -204,16 +274,54 @@ object AppUpdate {
         }
     }
 
-    /** Prefers a direct .apk asset from GitHub; falls back to the release page. */
-    private fun apkUrl(root: JSONObject, tag: String): String? {
+    @Suppress("DEPRECATION")
+    private fun verifyArchive(context: Context, file: File) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val archive = checkNotNull(pm.getPackageArchiveInfo(file.absolutePath, flags)) {
+            "Downloaded file is not a valid Android package"
+        }
+        check(archive.packageName == context.packageName) {
+            "Downloaded package does not match this app"
+        }
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val archiveCerts = certDigests(archive)
+        val installedCerts = certDigests(installed)
+        check(archiveCerts.isNotEmpty() && archiveCerts == installedCerts) {
+            "Update signing key differs; install from the official GitHub Releases page"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun certDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        } ?: return emptySet()
+        return sigs.map { sig ->
+            MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    /** Prefers a direct .apk asset from GitHub (with optional SHA-256 digest); falls back to the release page. */
+    private fun findApkAsset(root: JSONObject, tag: String): Pair<String, String?>? {
         val assets = root.optJSONArray("assets") ?: return null
         val prefix = "/mrduhlol/github-widget/releases/download/$tag/"
         for (i in 0 until assets.length()) {
-            val url = assets.optJSONObject(i)?.optString("browser_download_url").orEmpty()
+            val obj = assets.optJSONObject(i) ?: continue
+            val url = obj.optString("browser_download_url")
             val uri = githubUrl(url) ?: continue
             if (uri.path.startsWith(prefix) && uri.path.endsWith(".apk", ignoreCase = true) &&
                 uri.query == null && uri.fragment == null
-            ) return uri.toString()
+            ) {
+                return uri.toString() to parseSha256Digest(obj.opt("digest") as? String)
+            }
         }
         return null
     }

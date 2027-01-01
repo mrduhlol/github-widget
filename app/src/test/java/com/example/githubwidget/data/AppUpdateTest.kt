@@ -87,4 +87,30 @@ class AppUpdateTest {
         assertFalse(AppUpdate.isAllowedDownloadUri(URI("https://user:pass@github.com/a.apk")))
         assertFalse(AppUpdate.isAllowedDownloadUri(URI("https://github.com:8443/a.apk")))
     }
+
+    @Test
+    fun officialReleaseAssetUriRequiresExactRepoDownloadPath() {
+        assertTrue(AppUpdate.isOfficialReleaseAssetUri(URI("https://github.com/mrduhlol/github-widget/releases/download/v4.0.0/gh-widgets.apk")))
+        assertFalse(AppUpdate.isOfficialReleaseAssetUri(URI("https://github.com/other/repo/releases/download/v4.0.0/gh-widgets.apk")))
+        assertFalse(AppUpdate.isOfficialReleaseAssetUri(URI("https://github.com/mrduhlol/github-widget/releases/tag/v4.0.0")))
+        assertFalse(AppUpdate.isOfficialReleaseAssetUri(URI("https://objects.githubusercontent.com/gh-widgets.apk")))
+        assertFalse(AppUpdate.isOfficialReleaseAssetUri(URI("https://github.com/mrduhlol/github-widget/releases/download/v4.0.0/gh-widgets.apk?token=1")))
+    }
+
+    @Test
+    fun verifyDownloadMetadataRejectsHtmlEmptyTruncatedAndDigestMismatch() {
+        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+        val html = "<!do".toByteArray()
+        val digest = "a".repeat(64)
+        assertEquals(digest, AppUpdate.parseSha256Digest("sha256:$digest"))
+        assertNull(AppUpdate.parseSha256Digest("md5:1234"))
+        assertNull(AppUpdate.parseSha256Digest("sha256:short"))
+
+        assertNull(AppUpdate.verifyDownloadMetadata("application/vnd.android.package-archive", 100L, 100L, zip, digest, digest))
+        assertNotNull(AppUpdate.verifyDownloadMetadata("text/html; charset=utf-8", 100L, 100L, html, null, digest))
+        assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 0L, ByteArray(0), null, digest))
+        assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 50L, zip, null, digest))
+        assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 100L, html, null, digest))
+        assertNotNull(AppUpdate.verifyDownloadMetadata("application/octet-stream", 100L, 100L, zip, digest, "b".repeat(64)))
+    }
 }
