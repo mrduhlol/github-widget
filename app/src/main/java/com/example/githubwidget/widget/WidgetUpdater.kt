@@ -24,6 +24,8 @@ import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.design.Background
 import com.example.githubwidget.design.WidgetStyle
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 
 /** Renders the current design + data into every placed widget. */
@@ -43,6 +45,7 @@ object WidgetUpdater {
         val dark: Boolean,
         val pixelBudget: Int,
         val inbox: ReviewInboxState?,
+        val today: LocalDate,
     )
 
     fun widgetIds(context: Context): IntArray =
@@ -54,6 +57,10 @@ object WidgetUpdater {
 
     internal fun streakIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(WidgetKind.STREAK.component(context))
+
+    internal fun calendarRolloverIds(context: Context): IntArray =
+        streakIds(context) + AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(WidgetKind.CONTRIBUTIONS.component(context))
 
     internal fun reviewInboxIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).let { manager ->
@@ -70,11 +77,11 @@ object WidgetUpdater {
         val mgr = AppWidgetManager.getInstance(context)
         // Widgets of the same size look identical, so each layer pair is drawn once per pass.
         val drawn = HashMap<RenderKey, WidgetRenderer.RenderedLayers>()
-        var hasStreak = false
+        var needsRollover = false
         for (id in ids) {
             val info = mgr.getAppWidgetInfo(id) ?: continue
             val kind = WidgetKind.entries.firstOrNull { it.component(context) == info.provider } ?: continue
-            if (kind == WidgetKind.STREAK) hasStreak = true
+            if (kind == WidgetKind.STREAK || kind == WidgetKind.CONTRIBUTIONS) needsRollover = true
             runCatching {
                 synchronized(renderLock) {
                     val density = context.resources.displayMetrics.density
@@ -113,7 +120,7 @@ object WidgetUpdater {
                     }.onFailure { fallbackError -> Log.e("GHWidget", "Could not show widget recovery view $id", fallbackError) }
                 }
         }
-        if (hasStreak && Repository.hasUser) StreakRolloverWorker.schedule(context)
+        if (needsRollover && Repository.hasUser) StreakRolloverWorker.schedule(context)
     }
 
     internal suspend fun replay(context: Context, id: Int) {
@@ -265,6 +272,7 @@ object WidgetUpdater {
         replayElapsedMs: Long?,
     ): RemoteViews {
         val shared = Repository.design.value
+        val today = LocalDate.now(ZoneOffset.UTC)
         val design = shared.copy(layout = kind.resolvedLayout(shared.layout, shared.contributionLayout))
         val data = Repository.data.value
         val inbox = if (design.layout.isReviewWidget) ReviewInbox.cached(context, Repository.username.value) else null
@@ -275,10 +283,11 @@ object WidgetUpdater {
             Repository.hasUser -> WidgetRenderer.Placeholder.LOADING
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
-        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox)) {
+        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox, today)) {
             WidgetRenderer.renderLayers(
                 context, design, data, Repository.avatar.value, size.width, size.height, dark, placeholder,
                 Repository.numberFont.value, maxPixels = pixelBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
+                today = today,
             )
         }
 
@@ -320,7 +329,7 @@ object WidgetUpdater {
                 it.username.isBlank() -> "$reviewLabel. Tap to connect a GitHub profile."
                 else -> "$reviewLabel. Checking for public review requests."
             }
-        } ?: data?.let { FocusWidgetPainter.accessibilityText(design, it) } ?: when (placeholder) {
+        } ?: data?.let { FocusWidgetPainter.accessibilityText(design, it, today) } ?: when (placeholder) {
             WidgetRenderer.Placeholder.FAILED -> "${design.layout.label}. Couldn't load GitHub activity."
             WidgetRenderer.Placeholder.LOADING -> "${design.layout.label}. Loading GitHub activity."
             else -> "${design.layout.label}. Tap to set up."

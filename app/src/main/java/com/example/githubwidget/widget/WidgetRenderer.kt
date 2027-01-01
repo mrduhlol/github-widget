@@ -29,6 +29,7 @@ import com.example.githubwidget.design.WidgetStyleRenderer
 import com.example.githubwidget.design.WidgetStyleTokens
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.math.sqrt
 
 /**
@@ -68,18 +69,19 @@ object WidgetRenderer {
         inbox: ReviewInboxState? = null,
         replayElapsedMs: Long? = null,
         weeklyGoalPreviewDate: LocalDate? = null,
+        today: LocalDate = LocalDate.now(ZoneOffset.UTC),
     ): RenderedLayers {
         val bgBudget = minOf(maxPixels / 10, 60_000).coerceAtLeast(1)
         val fgBudget = (maxPixels - bgBudget).coerceAtLeast(1)
         val bg = render(
             context, design, data, avatar, widthDp, heightDp, dark, placeholder,
             font, maxPixels = bgBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
-            weeklyGoalPreviewDate = weeklyGoalPreviewDate, layer = RenderLayer.BACKGROUND,
+            weeklyGoalPreviewDate = weeklyGoalPreviewDate, layer = RenderLayer.BACKGROUND, today = today,
         )
         val fg = render(
             context, design, data, avatar, widthDp, heightDp, dark, placeholder,
             font, maxPixels = fgBudget, inbox = inbox, replayElapsedMs = replayElapsedMs,
-            weeklyGoalPreviewDate = weeklyGoalPreviewDate, layer = RenderLayer.FOREGROUND,
+            weeklyGoalPreviewDate = weeklyGoalPreviewDate, layer = RenderLayer.FOREGROUND, today = today,
         )
         return RenderedLayers(bg, fg)
     }
@@ -99,6 +101,7 @@ object WidgetRenderer {
         replayElapsedMs: Long? = null,
         weeklyGoalPreviewDate: LocalDate? = null,
         layer: RenderLayer = RenderLayer.ALL,
+        today: LocalDate = LocalDate.now(ZoneOffset.UTC),
     ): Bitmap {
         val density = context.resources.displayMetrics.density
         var scale = density
@@ -140,7 +143,7 @@ object WidgetRenderer {
                 StreakWidgetPainter.snapshot(data, placeholder), styleRenderer, styleTokens, layer)
             return bmp
         }
-        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, context, effectiveFont, replayElapsedMs, styleRenderer, styleTokens, layer)
+        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, context, effectiveFont, replayElapsedMs, styleRenderer, styleTokens, layer, today)
             .draw(data, avatar, placeholder, inbox, weeklyGoalPreviewDate)
         return bmp
     }
@@ -158,6 +161,7 @@ object WidgetRenderer {
         val styleRenderer: WidgetStyleRenderer?,
         val styleTokens: WidgetStyleTokens?,
         val layer: RenderLayer = RenderLayer.ALL,
+        val today: LocalDate,
     ) {
         val numbers: NumberFormat = NumberFormat.getIntegerInstance()
         val seeThrough = design.opacity < 45
@@ -383,6 +387,7 @@ object WidgetRenderer {
                     monthLabelPaint = labelPaint,
                     monthLabelHeightPx = labelPaint?.let { maxOf(dp(15f), it.lineHeight() + dp(3f)) } ?: 0f,
                     replayElapsedMs = replayElapsedMs,
+                    calendarYearThrough = today,
                 ),
             )
             return if (targetArea === area) grid else area
@@ -394,7 +399,7 @@ object WidgetRenderer {
         // ------------------------------------------------------------ layouts
 
         fun drawClassic(area: RectF, data: UserData, avatar: Bitmap?) {
-            val stats = Stats.from(data.contributions)
+            val stats = Stats.from(data.contributions, today)
             val wantHeader = design.showName || design.showAvatar || design.showTotal
             val wantFooter = design.showStreak || design.showToday
             val headerH = maxOf(
@@ -417,11 +422,11 @@ object WidgetRenderer {
             val grid = graph(RectF(area.left, top, area.right, bottom), data, roomForMonths(bottom - top))
             if (header) {
                 val end = grid.top - gap
-                drawHeader(RectF(grid.left, end - headerH, grid.right, end), data, avatar, stats)
+                drawHeader(RectF(area.left, end - headerH, area.right, end), data, avatar)
             }
             if (footer) {
                 val start = grid.bottom + gap
-                drawFooter(RectF(grid.left, start, grid.right, start + footerH), stats)
+                drawFooter(RectF(area.left, start, area.right, start + footerH), stats)
             }
         }
 
@@ -430,9 +435,10 @@ object WidgetRenderer {
         }
 
         fun drawNumbers(area: RectF, data: UserData) {
-            val stats = Stats.from(data.contributions)
+            val stats = Stats.from(data.contributions, today)
+            val yearTotal = data.contributions.calendarYearTotal(today)
             if (area.width() < dp(150f) && area.height() < dp(72f)) {
-                drawBigStats(area, stats, compact = true)
+                drawBigStats(area, stats, yearTotal, compact = true)
                 return
             }
             val wide = area.width() > area.height() * 1.55f
@@ -447,18 +453,18 @@ object WidgetRenderer {
                     val grid = graph(g, data, roomForMonths(g.height()) && g.height() > dp(100f))
                     RectF(area.left, area.top, grid.left - gap, area.bottom)
                 } else area
-                drawBigStats(bounds, stats, compact = area.height() < dp(100f))
+                drawBigStats(bounds, stats, yearTotal, compact = area.height() < dp(100f))
             } else {
                 val statsH = (area.height() * 0.48f).coerceAtMost(dp(92f))
                 val gap = dp(8f)
                 val g = RectF(area.left, area.top + statsH + gap, area.right, area.bottom)
                 if (g.height() <= dp(24f)) {
-                    drawBigStats(area, stats, compact = true)
+                    drawBigStats(area, stats, yearTotal, compact = true)
                     return
                 }
                 val grid = graph(g, data, false)
                 val bottom = grid.top - gap
-                drawBigStats(RectF(grid.left, bottom - statsH, grid.right, bottom), stats, compact = true)
+                drawBigStats(RectF(area.left, bottom - statsH, area.right, bottom), stats, yearTotal, compact = true)
             }
         }
 
@@ -467,7 +473,7 @@ object WidgetRenderer {
 
         // ------------------------------------------------------------ pieces
 
-        fun drawHeader(r: RectF, data: UserData, avatar: Bitmap?, stats: Stats) {
+        fun drawHeader(r: RectF, data: UserData, avatar: Bitmap?) {
             var left = r.left
             val cy = r.centerY()
             if (design.showAvatar) {
@@ -478,10 +484,10 @@ object WidgetRenderer {
             var right = r.right
             if (design.showTotal) {
                 val num = numberText(16f, colors.textPrimary)
-                val numStr = numbers.format(stats.total)
+                val numStr = numbers.format(data.contributions.calendarYearTotal(today))
                 val label = text(11f, colors.textSecondary)
                 val available = right - left
-                val suffix = " contributions"
+                val suffix = " this year"
                 val labelW = label.measureText(suffix)
                 if (r.width() > dp(220f) && available >= num.measureText(numStr) + labelW +
                     (if (design.showName) dp(48f) else 0f)) {
@@ -551,7 +557,7 @@ object WidgetRenderer {
             }
         }
 
-        fun drawBigStats(r: RectF, stats: Stats, compact: Boolean) {
+        fun drawBigStats(r: RectF, stats: Stats, yearTotal: Int, compact: Boolean) {
             val bigSize = if (compact) (r.height() / s * 0.34f).coerceIn(18f, 30f) else 30f
             val big = numberText(bigSize, colors.textPrimary)
             val label = text(11f, colors.textSecondary)
@@ -570,7 +576,7 @@ object WidgetRenderer {
                 height += gap + paint.lineHeight()
             }
             if (showTotal) {
-                val total = numbers.format(stats.total)
+                val total = numbers.format(yearTotal)
                 big.fit(r.width(), total)
                 while (big.lineHeight() > r.height() && big.textSize > dp(8f)) big.textSize -= dp(0.5f)
                 addRow(total, big, 0f)
