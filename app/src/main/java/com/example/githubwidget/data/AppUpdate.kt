@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -44,19 +45,36 @@ object AppUpdate {
             } finally {
                 conn.disconnect()
             }
-            val root = JSONObject(body)
-            val latest = root.getString("tag_name").trim()
-            check(latest.isNotBlank()) { "Release version is unavailable" }
-            if (!isNewer(latest, current)) return@runCatching null
-            val pageUrl = githubUrl(root.optString("html_url"))?.toString()
-                ?: "https://github.com/mrduhlol/github-widget/releases/latest"
-            AppUpdateInfo(
-                latestVersion = latest.trimStart('v', 'V'),
-                downloadUrl = apkUrl(root) ?: pageUrl,
-                pageUrl = pageUrl,
-                notes = root.optString("body").takeIf { it.isNotBlank() },
-            )
+            parseRelease(JSONObject(body), current)
+        }.onFailure {
+            if (it is CancellationException) throw it
         }
+    }
+
+    internal fun parseRelease(root: JSONObject, current: String): AppUpdateInfo? {
+        check(root.opt("draft") is Boolean && root.opt("prerelease") is Boolean) {
+            "Release status is unavailable"
+        }
+        if (root.getBoolean("draft") || root.getBoolean("prerelease")) return null
+        val tag = root.opt("tag_name") as? String ?: error("Release version is unavailable")
+        val latest = checkNotNull(parseVersion(tag)) { "Release version is invalid" }
+        val installed = checkNotNull(parseVersion(current)) { "Installed version is invalid" }
+        if (latest.preRelease.isNotEmpty() || compareVersions(latest, installed) <= 0) return null
+        val page = checkNotNull(githubUrl(root.optString("html_url"))?.takeIf {
+            it.path == "/mrduhlol/github-widget/releases/tag/$tag" && it.query == null && it.fragment == null
+        }) { "Release page is invalid" }
+        return AppUpdateInfo(
+            latestVersion = tag.trim().trimStart('v', 'V'),
+            downloadUrl = apkUrl(root, tag) ?: page.toString(),
+            pageUrl = page.toString(),
+            notes = (root.opt("body") as? String)?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    internal fun versionIdentity(raw: String): String? {
+        val version = parseVersion(raw) ?: return null
+        val core = version.core.dropLastWhile { it == BigInteger.ZERO }.ifEmpty { listOf(BigInteger.ZERO) }
+        return core.joinToString(".") + version.preRelease.joinToString(".", prefix = if (version.preRelease.isEmpty()) "" else "-")
     }
 
     fun currentVersion(context: Context): String? = runCatching {
@@ -159,18 +177,25 @@ object AppUpdate {
     }
 
     /** Prefers a direct .apk asset from GitHub; falls back to the release page. */
-    private fun apkUrl(root: JSONObject): String? {
+    private fun apkUrl(root: JSONObject, tag: String): String? {
         val assets = root.optJSONArray("assets") ?: return null
+        val prefix = "/mrduhlol/github-widget/releases/download/$tag/"
         for (i in 0 until assets.length()) {
-            val url = assets.optJSONObject(i)?.optString("browser_download_url").orEmpty()
+            val asset = assets.optJSONObject(i) ?: continue
+            if (asset.optString("state") != "uploaded" || asset.optLong("size") <= 0) continue
+            val url = asset.optString("browser_download_url")
             val uri = githubUrl(url) ?: continue
-            if (uri.path.endsWith(".apk", ignoreCase = true)) return uri.toString()
+            val name = uri.path.removePrefix(prefix)
+            if (uri.path.startsWith(prefix) && '/' !in name && name.endsWith(".apk", ignoreCase = true) &&
+                uri.query == null && uri.fragment == null
+            ) return uri.toString()
         }
         return null
     }
 
     private fun githubUrl(raw: String) = GitHubApi.httpsUri(raw)?.takeIf {
-        it.host.equals("github.com", ignoreCase = true) && (it.port == -1 || it.port == 443)
+        it.host.equals("github.com", ignoreCase = true) && it.userInfo == null &&
+            (it.port == -1 || it.port == 443)
     }
 
     /** True when [latestRaw] has higher version precedence than [currentRaw]. */

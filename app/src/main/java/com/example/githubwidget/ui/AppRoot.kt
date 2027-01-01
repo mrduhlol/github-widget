@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
+import com.example.githubwidget.data.AppUpdateNotifications
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.design.WidgetLayout
 import com.example.githubwidget.ui.components.AppIcons
@@ -117,16 +118,18 @@ fun AppRoot(widgetOpenRequest: Int, requestedLayout: WidgetLayout?, requestedPor
         }
     }
 
-    // Auto-check GitHub Releases at most once a day; pops the update dialog itself.
+    // Keep the existing in-app update prompt for users who haven't opted into alerts.
     var autoInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var showAutoDialog by remember { mutableStateOf(false) }
     val installedVersion = remember { AppUpdate.currentVersion(context) }
     LaunchedEffect(Unit) {
-        if (AppUpdate.shouldAutoCheck(context)) {
+        if (!AppUpdateNotifications.isEnabled(context) && AppUpdate.shouldAutoCheck(context)) {
             AppUpdate.check(context)
                 .onSuccess { info ->
                     AppUpdate.markChecked(context)
-                    if (info != null && !AppUpdate.wasPrompted(context, info.latestVersion)) {
+                    if (info != null && !AppUpdateNotifications.isEnabled(context) &&
+                        !AppUpdate.wasPrompted(context, info.latestVersion)
+                    ) {
                         autoInfo = info
                         showAutoDialog = true
                     }

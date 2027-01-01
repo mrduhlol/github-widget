@@ -80,12 +80,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
+import com.example.githubwidget.data.AppUpdateNotifications
 import com.example.githubwidget.data.RefreshState
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.ui.components.phoneContentGutter
 import com.example.githubwidget.ui.components.AddWidgetHelpSheet
 import com.example.githubwidget.ui.components.AppIcons
 import com.example.githubwidget.ui.components.AppUpdateDialog
+import com.example.githubwidget.ui.components.ToggleRow
 import com.example.githubwidget.ui.components.Avatar
 import com.example.githubwidget.ui.components.ExpressiveLoadingIndicator
 import com.example.githubwidget.ui.components.Hairline
@@ -417,6 +419,8 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 Hairline()
                 UpdateCheckRow(version)
                 Hairline()
+                AppUpdateNotificationsRow()
+                Hairline()
                 NavRow(
                     title = "Project on GitHub",
                     subtitle = "Source code and feedback",
@@ -471,6 +475,38 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 // ------------------------------------------------------------------ app update
 
 /** "Check for updates" row: compares the installed version with the latest GitHub Release. */
+@Composable
+private fun AppUpdateNotificationsRow() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(AppUpdateNotifications.isEnabled(context)) }
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        AppUpdateNotifications.setEnabled(context, value)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && AppUpdateNotifications.canNotify(context)) {
+            setEnabled(true)
+        } else {
+            Toast.makeText(context, "Allow App updates notifications in Android settings.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    ToggleRow(
+        title = "App update notifications",
+        checked = enabled,
+        subtitle = "Get a notification when a stable update is available.",
+        onCheckedChange = { value ->
+            when {
+                !value -> setEnabled(false)
+                Build.VERSION.SDK_INT >= 33 &&
+                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                AppUpdateNotifications.canNotify(context) -> setEnabled(true)
+                else -> Toast.makeText(context, "Allow App updates notifications in Android settings.", Toast.LENGTH_SHORT).show()
+            }
+        },
+    )
+}
+
 @Composable
 private fun UpdateCheckRow(currentVersion: String?) {
     val context = LocalContext.current

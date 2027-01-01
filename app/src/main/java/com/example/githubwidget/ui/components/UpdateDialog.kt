@@ -43,7 +43,7 @@ fun AppUpdateDialog(
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val canDirectDownload = info.downloadUrl.endsWith(".apk", ignoreCase = true)
+    val canDirectDownload = info.downloadUrl != info.pageUrl
 
     AlertDialog(
         onDismissRequest = {
@@ -69,7 +69,8 @@ fun AppUpdateDialog(
                             "Downloading v${info.latestVersion}$pct. The installer will open automatically."
                         }
                         error != null -> error!!
-                        else -> "$versionLine Tap Update to download and install directly."
+                        canDirectDownload -> "$versionLine Tap Update to download and install directly."
+                        else -> "$versionLine View release details on GitHub."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (error != null) MaterialTheme.colorScheme.error else AppTheme.colors.textSecondary,
@@ -117,7 +118,7 @@ fun AppUpdateDialog(
                             }
                     }
                 }) {
-                    Text(if (error != null) "Retry" else "Update")
+                    Text(if (error != null) "Retry" else if (canDirectDownload) "Update" else "View release")
                 }
             }
         },
