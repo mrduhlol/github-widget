@@ -3,12 +3,14 @@ package com.example.githubwidget.data
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.math.BigInteger
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 /** Info about a newer release on GitHub, if one exists. */
@@ -44,19 +46,31 @@ object AppUpdate {
             } finally {
                 conn.disconnect()
             }
-            val root = JSONObject(body)
-            val latest = root.getString("tag_name").trim()
-            check(latest.isNotBlank()) { "Release version is unavailable" }
-            if (!isNewer(latest, current)) return@runCatching null
-            val pageUrl = githubUrl(root.optString("html_url"))?.toString()
-                ?: "https://github.com/mrduhlol/github-widget/releases/latest"
-            AppUpdateInfo(
-                latestVersion = latest.trimStart('v', 'V'),
-                downloadUrl = apkUrl(root) ?: pageUrl,
-                pageUrl = pageUrl,
-                notes = root.optString("body").takeIf { it.isNotBlank() },
-            )
+            parseRelease(JSONObject(body), current)
+        }.onFailure {
+            if (it is CancellationException) throw it
         }
+    }
+
+    internal fun parseRelease(root: JSONObject, current: String): AppUpdateInfo? {
+        check(root.opt("draft") is Boolean && root.opt("prerelease") is Boolean) {
+            "Release status is unavailable"
+        }
+        if (root.getBoolean("draft") || root.getBoolean("prerelease")) return null
+        val tag = (root.opt("tag_name") as? String)?.trim()
+            ?: error("Release version is unavailable")
+        val latest = checkNotNull(parseVersion(tag)) { "Release version is invalid" }
+        val installed = checkNotNull(parseVersion(current)) { "Installed version is invalid" }
+        if (latest.preRelease.isNotEmpty() || compareVersions(latest, installed) <= 0) return null
+        val page = checkNotNull(githubUrl(root.optString("html_url"))?.takeIf {
+            it.path == "/mrduhlol/github-widget/releases/tag/$tag" && it.query == null && it.fragment == null
+        }) { "Release page is invalid" }
+        return AppUpdateInfo(
+            latestVersion = tag.trimStart('v', 'V'),
+            downloadUrl = apkUrl(root, tag) ?: page.toString(),
+            pageUrl = page.toString(),
+            notes = (root.opt("body") as? String)?.takeIf { it.isNotBlank() },
+        )
     }
 
     fun currentVersion(context: Context): String? = runCatching {
@@ -89,6 +103,23 @@ object AppUpdate {
         prefs(context).edit().putString(KEY_PROMPTED, version).apply()
     }
 
+    private const val MAX_APK_BYTES = 100L * 1024 * 1024
+    private const val MAX_REDIRECTS = 5
+    private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    )
+
+    internal fun isAllowedDownloadUri(uri: URI?): Boolean {
+        val u = uri ?: return false
+        return u.scheme.equals("https", ignoreCase = true) &&
+            u.rawUserInfo == null &&
+            (u.port == -1 || u.port == 443) &&
+            u.host?.lowercase() in ALLOWED_DOWNLOAD_HOSTS
+    }
+
     /** Downloads the release APK into cacheDir/updates and launches Android's package installer. */
     suspend fun downloadAndInstall(
         context: Context,
@@ -96,18 +127,25 @@ object AppUpdate {
         onProgress: (Float?) -> Unit = {},
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val initialUri = GitHubApi.httpsUri(info.downloadUrl)
+            val startUri = checkNotNull(initialUri?.takeIf {
+                isAllowedDownloadUri(it) && info.downloadUrl != info.pageUrl &&
+                    it.path.endsWith(".apk", ignoreCase = true)
+            }) {
+                "Release APK URL is invalid"
+            }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             // Clean up older cached APKs so cache doesn't grow.
             dir.listFiles()?.forEach { it.delete() }
             val safeName = info.latestVersion.replace(Regex("[^0-9A-Za-z._-]"), "_")
             val target = File(dir, "gh-widgets-$safeName.apk")
 
-            var url = info.downloadUrl
+            var currentUri: URI = startUri
             var conn: HttpURLConnection? = null
             try {
-                // Follow up to 5 redirects (GitHub Releases redirects to objects.githubusercontent.com).
-                repeat(5) {
-                    val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                // Follow up to MAX_REDIRECTS hops, validating HTTPS + allowlisted GitHub hosts each hop.
+                for (hop in 0..MAX_REDIRECTS) {
+                    val c = (URL(currentUri.toString()).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 15_000
                         readTimeout = 30_000
                         instanceFollowRedirects = false
@@ -117,16 +155,20 @@ object AppUpdate {
                     if (code in 300..399) {
                         val location = c.getHeaderField("Location")
                         c.disconnect()
+                        check(hop < MAX_REDIRECTS) { "Too many redirects" }
                         check(!location.isNullOrBlank()) { "Redirect missing Location header" }
-                        url = URL(URL(url), location).toString()
+                        val next = GitHubApi.httpsUri(currentUri.resolve(location).toString())
+                        check(next != null && isAllowedDownloadUri(next)) { "Disallowed redirect target" }
+                        currentUri = next
                     } else {
                         conn = c
-                        return@repeat
+                        break
                     }
                 }
                 val active = checkNotNull(conn) { "Too many redirects" }
                 if (active.responseCode !in 200..299) throw FetchError.Server(active.responseCode)
                 val total = active.contentLengthLong
+                check(total <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
                 var downloaded = 0L
                 onProgress(if (total > 0L) 0f else null)
                 active.inputStream.use { input ->
@@ -135,14 +177,18 @@ object AppUpdate {
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
-                            output.write(buffer, 0, read)
                             downloaded += read
+                            check(downloaded <= MAX_APK_BYTES) { "APK exceeds maximum allowed size" }
+                            output.write(buffer, 0, read)
                             if (total > 0L) {
                                 onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                             }
                         }
                     }
                 }
+            } catch (e: Exception) {
+                target.delete()
+                throw e
             } finally {
                 conn?.disconnect()
             }
@@ -159,12 +205,15 @@ object AppUpdate {
     }
 
     /** Prefers a direct .apk asset from GitHub; falls back to the release page. */
-    private fun apkUrl(root: JSONObject): String? {
+    private fun apkUrl(root: JSONObject, tag: String): String? {
         val assets = root.optJSONArray("assets") ?: return null
+        val prefix = "/mrduhlol/github-widget/releases/download/$tag/"
         for (i in 0 until assets.length()) {
             val url = assets.optJSONObject(i)?.optString("browser_download_url").orEmpty()
             val uri = githubUrl(url) ?: continue
-            if (uri.path.endsWith(".apk", ignoreCase = true)) return uri.toString()
+            if (uri.path.startsWith(prefix) && uri.path.endsWith(".apk", ignoreCase = true) &&
+                uri.query == null && uri.fragment == null
+            ) return uri.toString()
         }
         return null
     }

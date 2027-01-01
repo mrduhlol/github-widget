@@ -1,9 +1,20 @@
 package com.example.githubwidget.data
 
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.URI
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AppUpdateTest {
     @Test
     fun stableReleaseSupersedesPrereleasesOfTheSameVersion() {
@@ -42,5 +53,38 @@ class AppUpdateTest {
         assertFalse(AppUpdate.isNewer("v3.8.0+42", "3.8.0"))
         assertFalse(AppUpdate.isNewer("3.8.0+build.42", "3.8.0+build.7"))
         assertTrue(AppUpdate.isNewer("v3.9.0", "3.8.0+42"))
+    }
+
+    @Test
+    fun parseReleaseEnforcesStableOfficialGitHubMetadata() {
+        val asset = JSONObject().put(
+            "browser_download_url",
+            "https://github.com/mrduhlol/github-widget/releases/download/v4.0.0/gh-widgets.apk",
+        )
+        val valid = JSONObject()
+            .put("tag_name", "v4.0.0")
+            .put("draft", false)
+            .put("prerelease", false)
+            .put("html_url", "https://github.com/mrduhlol/github-widget/releases/tag/v4.0.0")
+            .put("assets", JSONArray().put(asset))
+        val parsed = AppUpdate.parseRelease(valid, "3.28")
+        assertNotNull(parsed)
+        assertEquals("4.0.0", parsed?.latestVersion)
+        assertEquals(asset.getString("browser_download_url"), parsed?.downloadUrl)
+
+        assertNull(AppUpdate.parseRelease(JSONObject(valid.toString()).put("draft", true), "3.28"))
+        assertNull(AppUpdate.parseRelease(JSONObject(valid.toString()).put("prerelease", true), "3.28"))
+        assertNull(AppUpdate.parseRelease(JSONObject(valid.toString()).put("tag_name", "v4.0.0-beta.1"), "3.28"))
+    }
+
+    @Test
+    fun downloadUriAllowlistBlocksCleartextAndUntrustedHosts() {
+        assertTrue(AppUpdate.isAllowedDownloadUri(URI("https://github.com/mrduhlol/github-widget/releases/download/v4.0.0/gh-widgets.apk")))
+        assertTrue(AppUpdate.isAllowedDownloadUri(URI("https://objects.githubusercontent.com/github-production-release-asset/123")))
+        assertTrue(AppUpdate.isAllowedDownloadUri(URI("https://release-assets.githubusercontent.com/123")))
+        assertFalse(AppUpdate.isAllowedDownloadUri(URI("http://github.com/mrduhlol/github-widget/releases/download/v4.0.0/gh-widgets.apk")))
+        assertFalse(AppUpdate.isAllowedDownloadUri(URI("https://evil.example/gh-widgets.apk")))
+        assertFalse(AppUpdate.isAllowedDownloadUri(URI("https://user:pass@github.com/a.apk")))
+        assertFalse(AppUpdate.isAllowedDownloadUri(URI("https://github.com:8443/a.apk")))
     }
 }
