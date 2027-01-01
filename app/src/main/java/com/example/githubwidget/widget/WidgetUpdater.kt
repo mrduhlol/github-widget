@@ -22,6 +22,8 @@ import com.example.githubwidget.design.Background
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetStyle
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** Renders the current design + data into every placed widget. */
 object WidgetUpdater {
@@ -44,6 +46,7 @@ object WidgetUpdater {
         val dark: Boolean,
         val pixelBudget: Int,
         val inbox: ReviewInboxState?,
+        val today: LocalDate,
     )
 
     fun widgetIds(context: Context): IntArray =
@@ -55,6 +58,10 @@ object WidgetUpdater {
 
     internal fun streakIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(WidgetKind.STREAK.component(context))
+
+    internal fun calendarRolloverIds(context: Context): IntArray =
+        streakIds(context) + AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(WidgetKind.CONTRIBUTIONS.component(context))
 
     internal fun reviewInboxIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).let { manager ->
@@ -69,10 +76,10 @@ object WidgetUpdater {
         if (ids.isEmpty()) return
         Repository.init(context)
         val mgr = AppWidgetManager.getInstance(context)
-        val hasStreak = synchronized(renderLock) {
+        val needsRollover = synchronized(renderLock) {
             // Widgets of the same size look identical, so each layer pair is drawn once per pass.
             val drawn = HashMap<RenderKey, WidgetRenderer.RenderedLayers>()
-            var hasStreak = false
+            var needsRollover = false
             val account = Repository.snapshot()
             val state = RenderState(
                 account, Repository.design.value, Repository.numberFont.value,
@@ -81,7 +88,7 @@ object WidgetUpdater {
             for (id in ids) {
                 val info = mgr.getAppWidgetInfo(id) ?: continue
                 val kind = WidgetKind.entries.firstOrNull { it.component(context) == info.provider } ?: continue
-                if (kind == WidgetKind.STREAK) hasStreak = true
+                if (kind == WidgetKind.STREAK || kind == WidgetKind.CONTRIBUTIONS) needsRollover = true
                 runCatching {
                     val density = context.resources.displayMetrics.density
                     val fallback = SizeF(info.minWidth / density, info.minHeight / density)
@@ -117,9 +124,9 @@ object WidgetUpdater {
                         }.onFailure { fallbackError -> Log.e("GHWidget", "Could not show widget recovery view $id", fallbackError) }
                     }
             }
-            hasStreak
+            needsRollover
         }
-        if (hasStreak) StreakRolloverWorker.schedule(context)
+        if (needsRollover && Repository.hasUser) StreakRolloverWorker.schedule(context)
     }
 
     /** Current orientation size for callers that need a single preview. */
@@ -238,6 +245,7 @@ object WidgetUpdater {
     ): RemoteViews {
         val shared = state.design
         val account = state.account
+        val today = LocalDate.now(ZoneOffset.UTC)
         val design = shared.copy(layout = kind.resolvedLayout(shared.layout, shared.contributionLayout))
         val data = account.data
         val inbox = if (design.layout.isReviewWidget) state.inbox else null
@@ -248,10 +256,10 @@ object WidgetUpdater {
             account.username.isNotBlank() -> WidgetRenderer.Placeholder.LOADING
             else -> WidgetRenderer.Placeholder.SIGNED_OUT
         }
-        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox)) {
+        fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox, today)) {
             WidgetRenderer.renderLayers(
                 context, design, data, account.avatar, size.width, size.height, dark, placeholder,
-                state.font, maxPixels = pixelBudget, inbox = inbox,
+                state.font, maxPixels = pixelBudget, inbox = inbox, today = today,
             )
         }
 
@@ -292,7 +300,7 @@ object WidgetUpdater {
                 it.username.isBlank() -> "$reviewLabel. Tap to connect a GitHub profile."
                 else -> "$reviewLabel. Checking for public review requests."
             }
-        } ?: data?.let { FocusWidgetPainter.accessibilityText(design, it) } ?: when (placeholder) {
+        } ?: data?.let { FocusWidgetPainter.accessibilityText(design, it, today) } ?: when (placeholder) {
             WidgetRenderer.Placeholder.FAILED -> "${design.layout.label}. Couldn't load GitHub activity."
             WidgetRenderer.Placeholder.LOADING -> "${design.layout.label}. Loading GitHub activity."
             else -> "${design.layout.label}. Tap to set up."

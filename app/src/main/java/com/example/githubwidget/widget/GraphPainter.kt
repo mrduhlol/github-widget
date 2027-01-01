@@ -9,6 +9,7 @@ import androidx.core.graphics.ColorUtils
 import com.example.githubwidget.data.Day
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.exp
@@ -39,6 +40,7 @@ object GraphPainter {
         /** Optional per-cell glow intensity in [0f, 1f] for Share Studio animations. */
         val cellGlow: ((col: Int, row: Int, weeks: Int, level: Int) -> Float)? = null,
         val cellGlowColor: Int = Color.WHITE,
+        val calendarYearThrough: LocalDate? = null,
     )
 
     /** First day of the week containing [date]. */
@@ -74,16 +76,24 @@ object GraphPainter {
         if (width <= 0.0 || height <= 0.0) return RectF(area.left, area.top, area.left, area.top)
 
         val heightFit = height / span(ROWS)
-        val weeks = spec.weeks?.coerceIn(1, 53)
-            ?: weeksForWidth(width, minOf(heightFit, spec.maxCellPx.toDouble()))
+        val today = spec.calendarYearThrough ?: days.lastOrNull()?.date ?: LocalDate.now()
+        val yearStart = spec.calendarYearThrough?.withDayOfYear(1)
+        val currentWeek = weekStart(today, spec.weekStartsMonday)
+        val weeks = if (yearStart == null) {
+            spec.weeks?.coerceIn(1, 53)
+                ?: weeksForWidth(width, minOf(heightFit, spec.maxCellPx.toDouble()))
+        } else {
+            val yearWeeks = ChronoUnit.WEEKS.between(weekStart(yearStart, spec.weekStartsMonday), currentWeek).toInt() + 1
+            minOf(yearWeeks, spec.weeks?.takeIf { it < 53 } ?: yearWeeks)
+        }
         val widthFit = width / span(weeks)
-        val cellSize = minOf(heightFit, widthFit)
+        val cellSize = minOf(heightFit, widthFit, if (yearStart != null) spec.maxCellPx.toDouble() else Double.MAX_VALUE)
         val cell = cellSize.toFloat()
         val pitch = cellSize * stride
-        val insetX = if (widthFit <= heightFit) 0.0 else (width - cellSize * span(weeks)) / 2
-        val insetY = if (heightFit <= widthFit) 0.0 else (height - cellSize * span(ROWS)) / 2
+        val insetX = if (yearStart != null) 0.0 else (width - cellSize * span(weeks)) / 2
+        val insetY = (height - cellSize * span(ROWS)) / 2
         val left = area.left + insetX
-        val right = area.right - insetX
+        val right = left + cellSize * span(weeks)
         val top = area.top + insetY
         val bottom = area.bottom - insetY
         val gridTop = top + labelH
@@ -94,8 +104,7 @@ object GraphPainter {
 
         val byDate = HashMap<LocalDate, Day>(days.size * 2)
         days.forEach { byDate[it.date] = it }
-        val today = days.lastOrNull()?.date ?: LocalDate.now()
-        val firstWeek = weekStart(today, spec.weekStartsMonday).minusWeeks((weeks - 1).toLong())
+        val firstWeek = currentWeek.minusWeeks((weeks - 1).toLong())
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val radius = cell * spec.radiusFraction
         val rect = RectF()
@@ -122,10 +131,11 @@ object GraphPainter {
 
             if (labelPaint != null && baseline != null && labelH > 0f) {
                 // Like GitHub: label the first week that starts in a new month.
-                val month = colStart.monthValue
+                val labelDate = if (yearStart != null) maxOf(colStart, yearStart) else colStart
+                val month = labelDate.monthValue
                 if (month != prevMonth) {
-                    if (prevMonth != -1 || colStart.dayOfMonth <= 7) {
-                        val label = colStart.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                    if (prevMonth != -1 || labelDate.dayOfMonth <= 7) {
+                        val label = labelDate.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
                         labelPaint.getTextBounds(label, 0, label.length, labelBounds)
                         val labelLeft = x + minOf(0, labelBounds.left)
                         val labelRight = x + maxOf(labelPaint.measureText(label), labelBounds.right.toFloat())
@@ -144,6 +154,7 @@ object GraphPainter {
             for (row in 0 until ROWS) {
                 val date = colStart.plusDays(row.toLong())
                 if (date.isAfter(today)) break
+                if (yearStart != null && date.isBefore(yearStart)) continue
                 val level = (byDate[date]?.level ?: 0).coerceIn(0, 4)
                 val rowTop = gridTop + row * pitch
                 val cellBottom = if (row == ROWS - 1) bottom else rowTop + cellSize

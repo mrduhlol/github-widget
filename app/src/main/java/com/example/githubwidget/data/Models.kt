@@ -12,6 +12,11 @@ data class Contributions(
     val days: List<Day>,
 ) {
     val today: Day? get() = days.lastOrNull()
+
+    fun calendarYearTotal(today: LocalDate): Int {
+        val start = today.withDayOfYear(1)
+        return days.sumOf { if (it.date in start..today) it.count else 0 }
+    }
 }
 
 data class ProfileLink(val label: String, val url: String)

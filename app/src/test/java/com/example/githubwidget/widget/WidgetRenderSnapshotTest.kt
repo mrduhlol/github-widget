@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
 import com.example.githubwidget.data.Day
+import com.example.githubwidget.data.Contributions
 import com.example.githubwidget.data.SampleData
 import com.example.githubwidget.data.Stats
+import com.example.githubwidget.data.UserData
 import com.example.githubwidget.design.Background
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.CellShape
@@ -34,6 +36,64 @@ import java.time.LocalDate
 class WidgetRenderSnapshotTest {
 
     private val out = File("build/widget-renders").apply { mkdirs() }
+
+    @Test
+    fun launcherLayersResetOnJanuaryFirstWithOfflineCache() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val jan = LocalDate.of(2027, 1, 1)
+        val december = listOf(Day(jan.minusDays(2), 3, 2), Day(jan.minusDays(1), 7, 4))
+        val cached = Contributions("octocat", 3144, december)
+        val fresh = cached.copy(days = december + Day(jan, 2, 2) + Day(jan.plusDays(1), 9, 4))
+        assertEquals(10, cached.calendarYearTotal(jan.minusDays(1)))
+        assertEquals(0, cached.calendarYearTotal(jan))
+        assertEquals(2, fresh.calendarYearTotal(jan))
+        assertEquals(2, Stats.from(cached, jan).currentStreak)
+        assertEquals(0, Stats.from(cached, jan).today)
+        assertEquals(3, Stats.from(fresh, jan).currentStreak)
+        assertEquals(2, Stats.from(fresh, jan).today)
+        assertTrue(
+            FocusWidgetPainter.accessibilityText(WidgetDesign(), UserData(cached, null, 0), jan)
+                .contains("0 this year"),
+        )
+
+        for (layout in listOf(WidgetLayout.CLASSIC, WidgetLayout.GRAPH, WidgetLayout.NUMBERS)) {
+            val design = WidgetDesign(layout = layout, showStreak = false)
+            fun render(data: Contributions, today: LocalDate) =
+                WidgetRenderer.renderLayers(
+                    ctx, design, UserData(data, null, 0), null, 340f, 170f, true, today = today,
+                ).foreground
+
+            val dec31 = render(cached, jan.minusDays(1))
+            val offline = render(cached, jan)
+            val jan1 = render(fresh, jan)
+            assertTrue(offline.sameAs(render(cached.copy(totalLastYear = 0, days = emptyList()), jan)))
+            assertTrue(jan1.sameAs(render(fresh.copy(days = fresh.days.filter { it.date == jan }), jan)))
+            assertTrue(!dec31.sameAs(offline))
+            assertTrue(!offline.sameAs(jan1))
+            for ((label, image) in listOf("dec31" to dec31, "jan1_offline" to offline, "jan1" to jan1)) {
+                File(out, "calendar_${layout.name.lowercase()}_$label.png").outputStream().use {
+                    image.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun leapYearGraphIncludesFirstAndLastDaysAcross54Weeks() {
+        val start = LocalDate.of(2000, 1, 1)
+        val end = start.plusDays(365)
+        val bitmap = Bitmap.createBitmap(650, 80, Bitmap.Config.ARGB_8888)
+        val levels = intArrayOf(Color.GRAY, Color.RED, Color.GREEN, Color.BLUE, Color.WHITE)
+        GraphPainter.draw(
+            Canvas(bitmap), RectF(0f, 0f, 650f, 80f),
+            listOf(Day(start, 1, 1), Day(end, 1, 2)),
+            GraphPainter.Spec(levels, 0f, false, 53, 13f, calendarYearThrough = end),
+        )
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        assertTrue(Color.RED in pixels)
+        assertTrue(Color.GREEN in pixels)
+    }
 
     private fun save(name: String, design: WidgetDesign, w: Float, h: Float, dark: Boolean = true, signedOut: Boolean = false) {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()

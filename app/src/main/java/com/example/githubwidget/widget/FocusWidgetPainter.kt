@@ -8,6 +8,7 @@ import com.example.githubwidget.design.*
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -75,7 +76,7 @@ internal object FocusWidgetPainter {
         addMetric(ProfileCount.REPOS, design.profileShowRepos, data.profile?.publicRepos, "public repositories")
     }
 
-    fun accessibilityText(design: WidgetDesign, data: UserData): String {
+    fun accessibilityText(design: WidgetDesign, data: UserData, today: LocalDate = LocalDate.now(ZoneOffset.UTC)): String {
         val username = data.contributions.username
         return when {
             design.layout == WidgetLayout.STREAK -> StreakWidgetPainter.snapshot(data, WidgetRenderer.Placeholder.NONE).description()
@@ -86,7 +87,7 @@ internal object FocusWidgetPainter {
                 profileMetrics(design, data).forEach { add("${it.value ?: "Unavailable"} ${it.spokenLabel}") }
                 addAll(profileLinks(design, data).map { it.label })
             }.joinToString(". ")
-            else -> "GitHub contributions for $username: ${data.contributions.totalLastYear} in the last year"
+            else -> "GitHub contributions for $username: ${data.contributions.calendarYearTotal(today)} this year"
         } + ". " + WidgetRenderer.updatedAgo(data.fetchedAt)
     }
 
