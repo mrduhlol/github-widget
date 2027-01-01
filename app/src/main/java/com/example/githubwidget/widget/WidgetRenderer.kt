@@ -227,14 +227,14 @@ object WidgetRenderer {
             }
 
             drawPullRequestMark(markX, headerY - dp(4f), accent)
-            line("PR INBOX", area.left + dp(22f), headerY, area.width() - dp(22f), mono)
+            line("PUBLIC PR INBOX", area.left + dp(22f), headerY, area.width() - dp(22f), mono)
 
             val title = newest?.title ?: when {
                 inbox == null || inbox.username.isBlank() -> "Connect a GitHub profile"
                 inbox.failed -> "Inbox unavailable"
                 results == null -> "Checking for requests…"
                 results.total > 0 -> "Review requests found"
-                else -> "All caught up"
+                else -> "No public review requests"
             }
             val titlePaint = text(if (compact || wDp < 180f) 16f else 24f, colors.textPrimary, bold = true)
             val titleY = area.top + dp(if (compact) 32f else 42f)
