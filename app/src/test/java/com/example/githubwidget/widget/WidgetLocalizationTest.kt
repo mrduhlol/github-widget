@@ -1,5 +1,6 @@
 package com.example.githubwidget.widget
 
+import android.app.LocaleManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
@@ -236,6 +237,8 @@ class WidgetLocalizationTest {
         AppLocale.setLanguageTag(context, "es")
         assertEquals("es", AppLocale.getLanguageTag(context))
 
+        // Simulate Android 13+ System Settings resetting per-app language back to System default.
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.getEmptyLocaleList()
         val cleared = AppLocale.syncFromSystem(context, LocaleList.getEmptyLocaleList())
         assertEquals("", cleared)
         assertEquals("", AppLocale.getLanguageTag(context))
@@ -304,6 +307,7 @@ class WidgetLocalizationTest {
             image.contentDescription.toString().contains("Racha de GitHub"),
         )
 
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.forLanguageTags("ja")
         WidgetLocaleReceiver.handleLocaleChange(
             context,
             syncPerAppLocale = true,
@@ -314,6 +318,20 @@ class WidgetLocalizationTest {
         assertTrue(
             "Expected Japanese contentDescription after per-app locale change, got: ${jaImage.contentDescription}",
             jaImage.contentDescription.toString().contains("GitHub ストリーク"),
+        )
+
+        // Switching back to system default via Android 13+ per-app settings updates placed widgets too.
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.getEmptyLocaleList()
+        WidgetLocaleReceiver.handleLocaleChange(
+            context,
+            syncPerAppLocale = true,
+            localeListOverride = LocaleList.getEmptyLocaleList(),
+        )
+        val sysStreakView = shadowMgr.getViewFor(streakId) as FrameLayout
+        val sysImage = sysStreakView.findViewById<ImageView>(R.id.widget_image_light)
+        assertTrue(
+            "Expected default English contentDescription after resetting to system default, got: ${sysImage.contentDescription}",
+            sysImage.contentDescription.toString().contains("GitHub streak"),
         )
     }
 }

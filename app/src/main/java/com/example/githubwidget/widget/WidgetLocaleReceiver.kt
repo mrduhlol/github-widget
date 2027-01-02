@@ -33,7 +33,7 @@ class WidgetLocaleReceiver : BroadcastReceiver() {
             try {
                 handleLocaleChange(context, isAppLocaleChange, localeListOverride)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
