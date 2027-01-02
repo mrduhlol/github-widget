@@ -12,6 +12,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
 import androidx.core.graphics.ColorUtils
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.design.Corners
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
@@ -90,23 +92,28 @@ internal object AuroraStreakPainter {
         fun t(c: Float, r: Float, l: Float) = when (tier) { 0 -> c; 1 -> r; else -> l }
         val stacked = ch >= 160f && ch >= cw * 1.45f
 
-        val labelFace = NumberFont.typeface(context, if (font == NumberFont.DOT_MATRIX) NumberFont.SYSTEM else font, 600)
-        val heroFace = NumberFont.typeface(context, font, 700)
+        val localizedContext = AppLocale.wrap(context)
+        val locale = AppLocale.activeLocale(localizedContext)
+        val numbers = NumberFormat.getIntegerInstance(locale)
+        val labelFace = NumberFont.typeface(localizedContext, if (font == NumberFont.DOT_MATRIX) NumberFont.SYSTEM else font, 600)
+        val heroFace = NumberFont.typeface(localizedContext, font, 700)
 
         // Top row: status pill (right) and tracked eyebrow (left).
-        val statusLabel = when (state) {
-            StreakWidgetPainter.State.ACTIVE -> "ACTIVE"
-            StreakWidgetPainter.State.PENDING -> "PENDING"
-            StreakWidgetPainter.State.BROKEN -> "ENDED"
-            StreakWidgetPainter.State.ZERO -> "NO STREAK"
-            StreakWidgetPainter.State.CHECKING -> "SYNCING"
-            StreakWidgetPainter.State.FAILED -> "OFFLINE"
-            StreakWidgetPainter.State.SETUP -> "SET UP"
-        }
+        val statusLabel = localizedContext.getString(
+            when (state) {
+                StreakWidgetPainter.State.ACTIVE -> R.string.widget_streak_status_active
+                StreakWidgetPainter.State.PENDING -> R.string.widget_streak_status_pending
+                StreakWidgetPainter.State.BROKEN -> R.string.widget_streak_status_ended
+                StreakWidgetPainter.State.ZERO -> R.string.widget_streak_status_zero
+                StreakWidgetPainter.State.CHECKING -> R.string.widget_streak_status_syncing
+                StreakWidgetPainter.State.FAILED -> R.string.widget_streak_status_offline
+                StreakWidgetPainter.State.SETUP -> R.string.widget_streak_status_setup
+            },
+        )
         val pillText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = labelFace
             textSize = t(7f, 9f, 10f)
-            letterSpacing = .1f
+            letterSpacing = if (WidgetStrings.supportsTracking(statusLabel)) .1f else 0f
         }
         val hasDot = active || pending
         var pillH = pillText.textSize * if (compact) 1.9f else 2.05f
@@ -121,23 +128,25 @@ internal object AuroraStreakPainter {
         }
         val pillRect = RectF(right - pillW, top, right, top + pillH)
         val rowCenter = top + pillH / 2f
+        val eyebrowText = localizedContext.getString(R.string.widget_streak_eyebrow)
         val eyebrow = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = labelFace
             textSize = t(7.5f, 10f, 11f)
-            letterSpacing = .22f
+            letterSpacing = if (WidgetStrings.supportsTracking(eyebrowText)) .22f else 0f
             color = muted
         }
-        val eyebrowText = "STREAK"
         val showEyebrow = eyebrow.measureText(eyebrowText) <= cw - pillW - 6f
 
         // Bottom: momentum bar (+ caption row when there is room).
         val segH = t(2.5f, 5f, 6f)
         val segGap = minOf(t(2f, 3f, 4f), cw / (SEGMENTS * 2f))
         val barTop = bottom - segH
+        val captionLong = localizedContext.getString(R.string.widget_streak_last_7_days)
+        val captionShort = localizedContext.getString(R.string.widget_streak_last_7_days_short)
         val caption = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = labelFace
             textSize = t(7f, 9f, 10f)
-            letterSpacing = .14f
+            letterSpacing = if (WidgetStrings.supportsTracking(captionLong)) .14f else 0f
             fontFeatureSettings = "tnum"
         }
         val showCaption = ch >= 110f
@@ -149,7 +158,7 @@ internal object AuroraStreakPainter {
 
         // ── Hero fitting ───────────────────────────────────────────────────────
         val count = snapshot.count
-        val digits = count?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
+        val digits = count?.let { numbers.format(it) } ?: "—"
         val plus = count != null && snapshot.lowerBound
         val number = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = heroFace
@@ -176,9 +185,15 @@ internal object AuroraStreakPainter {
             textSize = t(9f, 11f, 13f)
             color = muted
         }
-        var unitText = when (count) { null -> ""; 1 -> "day"; else -> "days" }
+        var unitText = when (count) {
+            null -> ""
+            1 -> localizedContext.getString(R.string.widget_streak_unit_one)
+            else -> localizedContext.getString(R.string.widget_streak_unit_many)
+        }
         if (stacked && count != null) {
-            val longForm = if (count == 1) "day in a row" else "days in a row"
+            val longForm = localizedContext.getString(
+                if (count == 1) R.string.widget_streak_unit_long_one else R.string.widget_streak_unit_long_many,
+            )
             if (unit.measureText(longForm) <= cw) unitText = longForm
         }
         if (unitText.isNotEmpty() && unit.measureText(unitText) > cw) {
@@ -392,12 +407,12 @@ internal object AuroraStreakPainter {
             else -> 0
         }
         if (showCaption) {
-            val ratio = if (count == null) "—/$SEGMENTS" else "$filled/$SEGMENTS"
+            val ratio = if (count == null) "—/${numbers.format(SEGMENTS)}" else "${numbers.format(filled)}/${numbers.format(SEGMENTS)}"
             caption.color = if (active) accentInk else primary
             val ratioW = caption.measureText(ratio)
             canvas.drawText(ratio, right - ratioW, captionBaseline, caption)
             caption.color = muted
-            val label = if (cw - ratioW - 8f >= caption.measureText("LAST 7 DAYS")) "LAST 7 DAYS" else "7D"
+            val label = if (cw - ratioW - 8f >= caption.measureText(captionLong)) captionLong else captionShort
             if (caption.measureText(label) <= cw - ratioW - 8f) canvas.drawText(label, left, captionBaseline, caption)
         }
         val segW = (cw - segGap * (SEGMENTS - 1)) / SEGMENTS

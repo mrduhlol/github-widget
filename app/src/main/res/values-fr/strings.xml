@@ -1,0 +1,276 @@
+<resources>
+    <string name="app_name">GH Widgets</string>
+    <string name="widget_label">Contributions GitHub</string>
+    <string name="widget_desc">Votre graphique de contributions GitHub. Touchez pour rejouer ou touchez deux fois pour les Statistiques.</string>
+    <string name="widget_contributions_stats_hint">Activer pour ouvrir les Statistiques.</string>
+    <string name="widget_loading">Chargement de GH Widgets…</string>
+    <string name="widget_error_display">Impossible d\'afficher le widget. Touchez pour ouvrir GH Widgets.</string>
+    <string name="widget_streak">Série GitHub</string>
+    <string name="widget_streak_desc">Votre série GitHub actuelle et si vous avez contribué aujourd\'hui.</string>
+    <string name="widget_goal">Objectif hebdo · Arc</string>
+    <string name="widget_goal_meter">Objectif hebdo · Jauge</string>
+    <string name="widget_goal_week">Objectif hebdo · Semaine</string>
+    <string name="widget_goal_ascent">Objectif hebdo · Ascension</string>
+    <string name="widget_goal_desc">Contributions de cette semaine vers votre objectif.</string>
+    <string name="widget_profile">ID GitHub · Paysage</string>
+    <string name="widget_profile_portrait">ID GitHub · Portrait</string>
+    <string name="widget_profile_desc">Votre photo, nom d\'utilisateur et les liens que vous choisissez d\'afficher.</string>
+    <string name="widget_pr_inbox">Boîte PR</string>
+    <string name="widget_pr_inbox_desc">Pull requests publiques en attente de votre revue</string>
+    <string name="widget_review_next">À suivre</string>
+    <string name="widget_review_queue">File de revue</string>
+    <string name="widget_review_next_desc">Voir la prochaine pull request en attente de votre revue.</string>
+    <string name="widget_review_queue_desc">Pull requests ouvertes en attente de votre revue.</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_widget">Widget</string>
+    <string name="tab_stats">Statistiques</string>
+    <string name="tab_settings">Paramètres</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Annuler</string>
+    <string name="action_back">Retour</string>
+    <string name="action_got_it">Compris</string>
+    <string name="action_reset">Réinitialiser</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_later">Plus tard</string>
+
+    <!-- Language -->
+    <string name="settings_language_title">Langue</string>
+    <string name="settings_language_subtitle">Choisissez la langue utilisée dans l\'app et les widgets</string>
+    <string name="language_system">Langue du système</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_sample">Exemple</string>
+    <string name="onboarding_example_widget">Widget d\'exemple</string>
+    <string name="onboarding_style_cd">Style du widget : %1$s. Style suivant</string>
+    <string name="onboarding_change_profile">Changer de profil GitHub</string>
+    <string name="onboarding_hero_title">GitHub sur votre écran d\'accueil</string>
+    <string name="onboarding_username_label">Nom d\'utilisateur GitHub</string>
+    <string name="onboarding_username_empty_error">Saisissez votre nom d\'utilisateur GitHub pour continuer.</string>
+    <string name="onboarding_generic_error">Une erreur est survenue. Veuillez réessayer.</string>
+    <string name="onboarding_public_note">Utilise votre profil public. Aucune connexion requise.</string>
+    <string name="onboarding_finding_profile">Recherche du profil…</string>
+    <string name="onboarding_find_profile">Trouver mon profil</string>
+    <string name="onboarding_finding_cd">Recherche du profil GitHub</string>
+    <string name="onboarding_confirm_title">Confirmez votre profil GitHub</string>
+    <string name="onboarding_stat_year">ANNÉE</string>
+    <string name="onboarding_stat_streak">SÉRIE</string>
+    <string name="onboarding_stat_peak">PIC</string>
+    <string name="onboarding_use_account">Utiliser @%1$s</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_subtitle">Gérez vos widgets d\'accueil et l\'activité GitHub affichée.</string>
+    <string name="settings_group_widget">Gestion des widgets</string>
+    <string name="settings_add_home">Ajouter à l\'écran d\'accueil</string>
+    <string name="settings_live_wallpaper">Définir comme fond d\'écran animé</string>
+    <string name="settings_live_wallpaper_sub">Carte de contributions OLED scintillante</string>
+    <string name="settings_live_wallpaper_unsupported">Les fonds d\'écran animés ne sont pas pris en charge sur cet appareil.</string>
+    <string name="settings_how_to_add">Comment ajouter le widget</string>
+    <string name="settings_reset_appearance">Réinitialiser l\'apparence</string>
+    <string name="settings_reset_appearance_sub">Restaurer les couleurs et la disposition par défaut</string>
+    <string name="settings_group_refresh">Actualisation des widgets</string>
+    <string name="settings_refresh_interval">Intervalle d\'actualisation automatique</string>
+    <string name="settings_hour_one">1 heure</string>
+    <string name="settings_hour_many">%1$d heures</string>
+    <string name="settings_refresh_note">Les widgets se mettent à jour automatiquement. Utilisez Actualiser maintenant pour vérifier les nouveautés.</string>
+    <string name="settings_refresh_now">Actualiser maintenant</string>
+    <string name="settings_updating">Mise à jour…</string>
+    <string name="settings_not_updated_yet">Pas encore actualisé</string>
+    <string name="settings_updated_just_now">Actualisé à l\'instant</string>
+    <string name="settings_updated_relative">Actualisé %1$s</string>
+    <string name="settings_streak_reminder">Rappel de sauvetage de série</string>
+    <string name="settings_streak_reminder_sub">Rappel à 21 h uniquement si votre série est active et que vous avez 0 commit aujourd\'hui</string>
+    <string name="settings_notifications_permission">Autorisez les notifications pour activer le rappel de série.</string>
+    <string name="settings_group_profile">Profil GitHub</string>
+    <string name="settings_switch_account">Changer de compte</string>
+    <string name="settings_switching">Changement…</string>
+    <string name="settings_switch_failed">Impossible de passer à @%1$s</string>
+    <string name="settings_add_or_change_account">Ajouter ou changer de compte GitHub</string>
+    <string name="settings_open_profile_github">Ouvrir le profil sur GitHub</string>
+    <string name="settings_remove_profile">Supprimer le profil GitHub</string>
+    <string name="settings_group_help">Aide</string>
+    <string name="settings_group_about">À propos</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_privacy_note">Les données proviennent du graphique public GitHub. Aucune connexion, aucun mot de passe ; rien ne quitte votre téléphone sauf votre nom d\'utilisateur.</string>
+    <string name="settings_project_github">Projet sur GitHub</string>
+    <string name="settings_project_github_sub">Code source et retours</string>
+    <string name="settings_developer_github_sub">Développeur sur GitHub</string>
+    <string name="settings_reset_dialog_title">Réinitialiser l\'apparence du widget ?</string>
+    <string name="settings_reset_dialog_body">Cela restaure les couleurs, la disposition et les autres choix de style par défaut.</string>
+    <string name="settings_remove_dialog_title">Supprimer le profil GitHub ?</string>
+    <string name="settings_remove_dialog_body">Votre widget sera vide jusqu\'à ce que vous saisissiez à nouveau un nom d\'utilisateur. Son apparence est conservée.</string>
+    <string name="settings_remove_dialog_confirm">Supprimer le profil</string>
+    <string name="settings_remove_failed">Impossible de supprimer le profil. Réessayez.</string>
+    <string name="settings_check_updates">Vérifier les mises à jour</string>
+    <string name="settings_checking">Vérification…</string>
+    <string name="settings_version_available">Version %1$s disponible</string>
+    <string name="settings_up_to_date">Vous êtes à jour</string>
+    <string name="settings_check_failed">Vérification impossible — réessayez plus tard</string>
+    <string name="settings_faq_expanded">Déplié</string>
+    <string name="settings_faq_collapsed">Replié</string>
+    <string name="settings_faq_hide">Masquer la réponse</string>
+    <string name="settings_faq_show">Afficher la réponse</string>
+
+    <!-- FAQs -->
+    <string name="faq_private_q">Pourquoi ne vois-je pas mes contributions privées ?</string>
+    <string name="faq_private_a">GitHub ne les partage que si vous l\'autorisez. Sur GitHub, ouvrez les paramètres de votre profil et activez « Include private contributions on my profile ». Elles apparaîtront après la prochaine mise à jour.</string>
+    <string name="faq_frequency_q">À quelle fréquence est-ce mis à jour ?</string>
+    <string name="faq_frequency_a">Automatiquement toutes les quelques heures (vous pouvez choisir l\'intervalle ci-dessus). Ouvrir cette app récupère toujours les dernières données immédiatement.</string>
+    <string name="faq_empty_q">Le widget semble vide ou obsolète</string>
+    <string name="faq_empty_a">Ouvrez cette app une fois pour l\'actualiser et vérifiez que votre téléphone est connecté à Internet.</string>
+    <string name="faq_resize_q">Puis-je l\'agrandir ?</string>
+    <string name="faq_resize_a">Oui. Appuyez longuement sur le widget sur votre écran d\'accueil, puis faites glisser ses bords. Un widget plus large affiche plus de semaines.</string>
+
+    <!-- Add widget help sheet -->
+    <string name="add_widget_title">Ajouter un widget manuellement</string>
+    <string name="add_widget_step1_title">Ouvrez votre écran d\'accueil</string>
+    <string name="add_widget_step1_body">Appuyez longuement sur un espace vide jusqu\'à ce qu\'un menu apparaisse.</string>
+    <string name="add_widget_step2_title">Touchez « Widgets »</string>
+    <string name="add_widget_step2_body">Sur certains téléphones, cela se trouve sous « Ajouter » ou le bouton +.</string>
+    <string name="add_widget_step3_title">Trouvez « GH Widgets »</string>
+    <string name="add_widget_step3_body">Choisissez un widget et placez-le sur votre écran d\'accueil.</string>
+    <string name="add_widget_step4_title">Redimensionnez si besoin</string>
+    <string name="add_widget_step4_body">Appuyez longuement sur le widget et faites glisser ses poignées si disponibles.</string>
+
+    <!-- App update dialog -->
+    <string name="update_downloading_title">Téléchargement de la mise à jour…</string>
+    <string name="update_available_title">Mise à jour disponible</string>
+    <string name="update_version_out">La version %1$s est disponible.</string>
+    <string name="update_version_out_current">La version %1$s est disponible (vous avez %2$s).</string>
+    <string name="update_downloading_body">Téléchargement de v%1$s%2$s. L\'installateur s\'ouvrira automatiquement.</string>
+    <string name="update_tap_body">%1$s Touchez Mettre à jour pour télécharger et installer directement.</string>
+    <string name="update_download_failed">Échec du téléchargement. Touchez Réessayer ou ouvrez dans le navigateur.</string>
+    <string name="update_action">Mettre à jour</string>
+    <string name="update_open_browser">Ouvrir dans le navigateur</string>
+
+    <!-- Notifications -->
+    <string name="notification_streak_channel">Sauvetage de série</string>
+    <string name="notification_streak_title">Gardez votre série de %1$d jours</string>
+    <string name="notification_streak_body">Faites une contribution aujourd\'hui pour maintenir votre série.</string>
+
+    <!-- Widget canvas & accessibility -->
+    <string name="widget_layout_classic">Classique</string>
+    <string name="widget_layout_graph">Graphique seul</string>
+    <string name="widget_layout_numbers">Chiffres</string>
+    <string name="widget_layout_profile">Carte de profil</string>
+    <string name="widget_this_year">cette année</string>
+    <string name="widget_contributions_this_year">contributions cette année</string>
+    <string name="widget_legend_less">Moins</string>
+    <string name="widget_legend_more">Plus</string>
+    <string name="widget_streak_none">Pas de série</string>
+    <string name="widget_streak_one">Série de 1 jour</string>
+    <string name="widget_streak_many">Série de %1$s jours</string>
+    <string name="widget_today_none">0 aujourd\'hui</string>
+    <string name="widget_today_one">1 aujourd\'hui</string>
+    <string name="widget_today_many">%1$s aujourd\'hui</string>
+    <string name="widget_placeholder_loading_title">Chargement du graphique…</string>
+    <string name="widget_placeholder_loading_sub">Cela ne prend qu\'un instant</string>
+    <string name="widget_placeholder_loading_compact">Chargement…</string>
+    <string name="widget_placeholder_failed_title">Impossible de charger l\'activité</string>
+    <string name="widget_placeholder_failed_sub">Touchez pour vérifier la connexion</string>
+    <string name="widget_placeholder_failed_compact">Échec · touchez pour réessayer</string>
+    <string name="widget_placeholder_setup_title">Touchez pour configurer</string>
+    <string name="widget_placeholder_setup_sub">Connectez GitHub en une étape</string>
+    <string name="widget_updated_just_now">Actualisé à l\'instant</string>
+    <string name="widget_updated_min_ago">Actualisé il y a %1$s min</string>
+    <string name="widget_updated_one_hour_ago">Actualisé il y a 1 heure</string>
+    <string name="widget_updated_hours_ago">Actualisé il y a %1$s heures</string>
+    <string name="widget_updated_yesterday">Actualisé hier</string>
+    <string name="widget_updated_on">Actualisé le %1$s</string>
+
+    <!-- Streak widget -->
+    <string name="widget_streak_eyebrow">SÉRIE</string>
+    <string name="widget_streak_status_active">ACTIVE</string>
+    <string name="widget_streak_status_pending">EN ATTENTE</string>
+    <string name="widget_streak_status_ended">TERMINÉE</string>
+    <string name="widget_streak_status_zero">AUCUNE SÉRIE</string>
+    <string name="widget_streak_status_syncing">SYNCHRO</string>
+    <string name="widget_streak_status_offline">HORS LIGNE</string>
+    <string name="widget_streak_status_setup">CONFIGURER</string>
+    <string name="widget_streak_unit_one">jour</string>
+    <string name="widget_streak_unit_many">jours</string>
+    <string name="widget_streak_unit_long_one">jour d\'affilée</string>
+    <string name="widget_streak_unit_long_many">jours d\'affilée</string>
+    <string name="widget_streak_last_7_days">7 DERNIERS JOURS</string>
+    <string name="widget_streak_last_7_days_short">7J</string>
+    <string name="widget_streak_cd_title">Série GitHub.</string>
+    <string name="widget_streak_cd_days_one">1 jour.</string>
+    <string name="widget_streak_cd_days_many">%1$s jours.</string>
+    <string name="widget_streak_cd_at_least_one">Au moins 1 jour.</string>
+    <string name="widget_streak_cd_at_least_many">Au moins %1$s jours.</string>
+    <string name="widget_streak_state_active_desc">Contribution enregistrée aujourd\'hui.</string>
+    <string name="widget_streak_state_pending_desc">Aucune contribution aujourd\'hui pour le moment.</string>
+    <string name="widget_streak_state_broken_desc">La série précédente est terminée.</string>
+    <string name="widget_streak_state_zero_desc">Aucune série de contributions en cours.</string>
+    <string name="widget_streak_state_checking_desc">Vérification du calendrier des contributions.</string>
+    <string name="widget_streak_state_failed_desc">Impossible d\'actualiser le calendrier des contributions.</string>
+    <string name="widget_streak_state_setup_desc">Connectez un profil GitHub.</string>
+
+    <!-- Weekly goal widget -->
+    <string name="widget_goal_header">OBJECTIF HEBDO</string>
+    <string name="widget_goal_badge_met">ATTEINT</string>
+    <string name="widget_goal_example_week">Semaine exemple</string>
+    <string name="widget_goal_of_goal">de l\'objectif</string>
+    <string name="widget_goal_of_target">sur %1$s</string>
+    <string name="widget_goal_met">Objectif atteint</string>
+    <string name="widget_goal_to_go">%1$s restantes</string>
+    <string name="widget_goal_ends_today">Dernier jour</string>
+    <string name="widget_goal_day_left_one">1 jour restant</string>
+    <string name="widget_goal_days_left_many">%1$s jours restants</string>
+    <string name="widget_goal_contributions">Contributions</string>
+    <string name="widget_goal_cd">%1$s : %2$s contributions sur %3$s cette semaine.</string>
+    <string name="widget_contributions_cd">Contributions GitHub de %1$s : %2$s cette année</string>
+
+    <!-- Profile widget -->
+    <string name="widget_profile_metric_streak">Série</string>
+    <string name="widget_profile_metric_followers">Abonnés</string>
+    <string name="widget_profile_metric_following">Abonnements</string>
+    <string name="widget_profile_metric_repos">Dépôts</string>
+    <string name="widget_profile_all_connections">Tous les liens</string>
+    <string name="widget_profile_website">Site web</string>
+    <string name="widget_value_unavailable">Indisponible</string>
+    <string name="widget_profile_cd_streak_one">Série de %1$s jour de contributions</string>
+    <string name="widget_profile_cd_streak_many">Série de %1$s jours de contributions</string>
+    <string name="widget_profile_cd_followers">%1$s abonnés</string>
+    <string name="widget_profile_cd_following">%1$s abonnements</string>
+    <string name="widget_profile_cd_repos">%1$s dépôts publics</string>
+    <string name="widget_profile_open_connection_cd">Ouvrir %1$s : %2$s</string>
+
+    <!-- PR review widgets -->
+    <string name="widget_pr_inbox_header">BOÎTE PR PUBLIQUE</string>
+    <string name="widget_connect_profile">Connectez un profil GitHub</string>
+    <string name="widget_pr_inbox_unavailable">Boîte indisponible</string>
+    <string name="widget_pr_inbox_checking">Recherche des demandes…</string>
+    <string name="widget_pr_inbox_found">Demandes trouvées</string>
+    <string name="widget_pr_inbox_empty">Aucune demande publique</string>
+    <string name="widget_pr_inbox_awaiting">%1$s en attente</string>
+    <string name="widget_pr_inbox_last_check">%1$s · dernier relevé</string>
+    <string name="widget_pr_inbox_open_action">Ouvrir PR ↗</string>
+    <string name="widget_review_next_header">PUBLIC · À SUIVRE</string>
+    <string name="widget_review_queue_header">FILE DE PR PUBLICS</string>
+    <string name="widget_review_open_badge">%1$s OUVERTS</string>
+    <string name="widget_review_last_check">Dernier relevé</string>
+    <string name="widget_review_check_failed">Impossible de joindre GitHub</string>
+    <string name="widget_review_checking">Vérification GitHub…</string>
+    <string name="widget_review_open_github">Ouvrez GitHub pour voir</string>
+    <string name="widget_age_days">%1$sj</string>
+    <string name="widget_age_hours">%1$sh</string>
+    <string name="widget_age_minutes">%1$smin</string>
+    <string name="widget_review_example_1">Garder le graphique visible après rotation</string>
+    <string name="widget_review_example_2">Ajouter des raccourcis clavier</string>
+    <string name="widget_review_example_3">Simplifier la configuration</string>
+    <string name="widget_review_cd_count_one">%1$s. 1 demande de revue publique.</string>
+    <string name="widget_review_cd_count_many">%1$s. %2$s demandes de revue publiques.</string>
+    <string name="widget_review_cd_open_item">Ouvrir %1$s, %2$s.</string>
+    <string name="widget_review_cd_excerpt">Description : %1$s</string>
+    <string name="widget_review_cd_last_check">Affichage du dernier relevé.</string>
+    <string name="widget_review_cd_failed">%1$s. Impossible de vérifier les demandes de revue.</string>
+    <string name="widget_review_cd_signed_out">%1$s. Touchez pour connecter un profil GitHub.</string>
+    <string name="widget_review_cd_checking">%1$s. Recherche des demandes de revue publiques.</string>
+    <string name="widget_review_row_cd">Ouvrir %1$s, %2$s #%3$s</string>
+    <string name="widget_cd_placeholder_failed">%1$s. Impossible de charger l\'activité GitHub.</string>
+    <string name="widget_cd_placeholder_loading">%1$s. Chargement de l\'activité GitHub.</string>
+    <string name="widget_cd_placeholder_setup">%1$s. Touchez pour configurer.</string>
+</resources>

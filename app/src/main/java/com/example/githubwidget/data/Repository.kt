@@ -101,6 +101,9 @@ object Repository {
     private val _numberFont = MutableStateFlow(NumberFont.SYSTEM)
     val numberFont: StateFlow<NumberFont> = _numberFont.asStateFlow()
 
+    private val _language = MutableStateFlow("")
+    val language: StateFlow<String> = _language.asStateFlow()
+
     private val _refreshState = MutableStateFlow<RefreshState>(RefreshState.Idle)
     val refreshState: StateFlow<RefreshState> = _refreshState.asStateFlow()
 
@@ -125,6 +128,7 @@ object Repository {
             _design.value = WidgetDesign.fromJson(prefs.getString(KEY_DESIGN, null))
             _refreshHours.value = prefs.getInt(KEY_REFRESH_HOURS, DEFAULT_REFRESH_HOURS)
             _numberFont.value = NumberFont.fromName(prefs.getString(KEY_NUMBER_FONT, null))
+            _language.value = AppLocale.getLanguageTag(app)
             _data.value = snapshot?.data
             _avatar.value = snapshot?.avatar
             _refreshState.value = RefreshState.Idle
@@ -454,6 +458,19 @@ object Repository {
         _refreshHours.value = hours
         prefs().edit().putInt(KEY_REFRESH_HOURS, hours).apply()
         if (hasUser) RefreshWorker.schedule(app, hours, replace = true)
+    }
+
+    fun setLanguage(tag: String) {
+        val normalized = AppLanguage.fromTag(tag).tag
+        AppLocale.setLanguageTag(app, normalized)
+        _language.value = normalized
+        scope.launch { WidgetUpdater.updateAll(app) }
+    }
+
+    fun syncLanguage(context: Context = app, localeListOverride: android.os.LocaleList? = null): String {
+        val resolved = AppLocale.syncFromSystem(context, localeListOverride)
+        _language.value = resolved
+        return resolved
     }
 
     // ---------------------------------------------------------------- storage

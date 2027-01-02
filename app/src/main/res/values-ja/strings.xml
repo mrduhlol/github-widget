@@ -1,0 +1,276 @@
+<resources>
+    <string name="app_name">GH Widgets</string>
+    <string name="widget_label">GitHub コントリビューション</string>
+    <string name="widget_desc">GitHubのコントリビューショングラフ。タップで再生、ダブルタップで統計を開きます。</string>
+    <string name="widget_contributions_stats_hint">統計を開くにはアクティブにしてください。</string>
+    <string name="widget_loading">GH Widgets を読み込み中…</string>
+    <string name="widget_error_display">ウィジェットを表示できませんでした。タップして GH Widgets を開きます。</string>
+    <string name="widget_streak">GitHub ストリーク</string>
+    <string name="widget_streak_desc">現在の連続記録と今日のコントリビューション状況を表示します。</string>
+    <string name="widget_goal">週間目標 · アーク</string>
+    <string name="widget_goal_meter">週間目標 · メーター</string>
+    <string name="widget_goal_week">週間目標 · ウィーク</string>
+    <string name="widget_goal_ascent">週間目標 · アセント</string>
+    <string name="widget_goal_desc">今週の目標に対するコントリビューション進捗。</string>
+    <string name="widget_profile">GitHub ID · 横向き</string>
+    <string name="widget_profile_portrait">GitHub ID · 縦向き</string>
+    <string name="widget_profile_desc">プロフィール写真、ユーザー名、選択したリンクを表示します。</string>
+    <string name="widget_pr_inbox">PR 受信トレイ</string>
+    <string name="widget_pr_inbox_desc">レビュー待ちの公開プルリクエスト</string>
+    <string name="widget_review_next">次のレビュー</string>
+    <string name="widget_review_queue">レビューキュー</string>
+    <string name="widget_review_next_desc">次にレビュー待ちのプルリクエストを表示します。</string>
+    <string name="widget_review_queue_desc">レビュー待ちのオープンなプルリクエスト一覧。</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_widget">ウィジェット</string>
+    <string name="tab_stats">統計</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- Common -->
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_back">戻る</string>
+    <string name="action_got_it">了解</string>
+    <string name="action_reset">リセット</string>
+    <string name="action_retry">再試行</string>
+    <string name="action_later">後で</string>
+
+    <!-- Language -->
+    <string name="settings_language_title">言語</string>
+    <string name="settings_language_subtitle">アプリとウィジェットで使用する言語を選択します</string>
+    <string name="language_system">システムのデフォルト</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_sample">サンプル</string>
+    <string name="onboarding_example_widget">ウィジェットの例</string>
+    <string name="onboarding_style_cd">ウィジェットスタイル: %1$s。次のスタイル</string>
+    <string name="onboarding_change_profile">GitHub プロフィールを変更</string>
+    <string name="onboarding_hero_title">ホーム画面に GitHub を</string>
+    <string name="onboarding_username_label">GitHub ユーザー名</string>
+    <string name="onboarding_username_empty_error">続行するには GitHub ユーザー名を入力してください。</string>
+    <string name="onboarding_generic_error">問題が発生しました。もう一度お試しください。</string>
+    <string name="onboarding_public_note">公開プロフィールを使用します。サインインは不要です。</string>
+    <string name="onboarding_finding_profile">プロフィールを検索中…</string>
+    <string name="onboarding_find_profile">プロフィールを検索</string>
+    <string name="onboarding_finding_cd">GitHub プロフィールを検索中</string>
+    <string name="onboarding_confirm_title">GitHub プロフィールを確認</string>
+    <string name="onboarding_stat_year">年間</string>
+    <string name="onboarding_stat_streak">連続</string>
+    <string name="onboarding_stat_peak">最高</string>
+    <string name="onboarding_use_account">@%1$s を使用</string>
+
+    <!-- Settings -->
+    <string name="settings_title">設定</string>
+    <string name="settings_subtitle">ホーム画面のウィジェットと表示する GitHub アクティビティを管理します。</string>
+    <string name="settings_group_widget">ウィジェット管理</string>
+    <string name="settings_add_home">ホーム画面に追加</string>
+    <string name="settings_live_wallpaper">ライブ壁紙に設定</string>
+    <string name="settings_live_wallpaper_sub">OLED で輝くコントリビューションヒートマップ</string>
+    <string name="settings_live_wallpaper_unsupported">このデバイスではライブ壁紙がサポートされていません。</string>
+    <string name="settings_how_to_add">ウィジェットの追加方法</string>
+    <string name="settings_reset_appearance">外観をリセット</string>
+    <string name="settings_reset_appearance_sub">デフォルトの色とレイアウトに戻す</string>
+    <string name="settings_group_refresh">ウィジェットの更新</string>
+    <string name="settings_refresh_interval">自動更新間隔</string>
+    <string name="settings_hour_one">1 時間</string>
+    <string name="settings_hour_many">%1$d 時間</string>
+    <string name="settings_refresh_note">ウィジェットは自動更新されます。最新のアクティビティを確認するには「今すぐ更新」を使用してください。</string>
+    <string name="settings_refresh_now">今すぐ更新</string>
+    <string name="settings_updating">更新中…</string>
+    <string name="settings_not_updated_yet">未更新</string>
+    <string name="settings_updated_just_now">たった今更新</string>
+    <string name="settings_updated_relative">更新: %1$s</string>
+    <string name="settings_streak_reminder">ストリーク保護リマインダー</string>
+    <string name="settings_streak_reminder_sub">連続記録が継続中で今日のコミットが 0 件の場合のみ 21 時に通知</string>
+    <string name="settings_notifications_permission">ストリーク保護を有効にするには通知を許可してください。</string>
+    <string name="settings_group_profile">GitHub プロフィール</string>
+    <string name="settings_switch_account">アカウントを切り替え</string>
+    <string name="settings_switching">切り替え中…</string>
+    <string name="settings_switch_failed">@%1$s に切り替えられませんでした</string>
+    <string name="settings_add_or_change_account">GitHub アカウントを追加または変更</string>
+    <string name="settings_open_profile_github">GitHub でプロフィールを開く</string>
+    <string name="settings_remove_profile">GitHub プロフィールを削除</string>
+    <string name="settings_group_help">ヘルプ</string>
+    <string name="settings_group_about">アプリ情報</string>
+    <string name="settings_version">バージョン %1$s</string>
+    <string name="settings_privacy_note">データは GitHub の公開コントリビューショングラフから取得されます。サインインやパスワードは不要で、ユーザー名以外の情報が端末外に送信されることはありません。</string>
+    <string name="settings_project_github">GitHub のプロジェクト</string>
+    <string name="settings_project_github_sub">ソースコードとフィードバック</string>
+    <string name="settings_developer_github_sub">GitHub の開発者</string>
+    <string name="settings_reset_dialog_title">ウィジェットの外観をリセットしますか？</string>
+    <string name="settings_reset_dialog_body">色、レイアウト、その他のスタイル設定がデフォルトに戻ります。</string>
+    <string name="settings_remove_dialog_title">GitHub プロフィールを削除しますか？</string>
+    <string name="settings_remove_dialog_body">再度ユーザー名を入力するまでウィジェットは空になります。外観設定は保持されます。</string>
+    <string name="settings_remove_dialog_confirm">プロフィールを削除</string>
+    <string name="settings_remove_failed">プロフィールを削除できませんでした。もう一度お試しください。</string>
+    <string name="settings_check_updates">アップデートを確認</string>
+    <string name="settings_checking">確認中…</string>
+    <string name="settings_version_available">バージョン %1$s が利用可能</string>
+    <string name="settings_up_to_date">最新バージョンです</string>
+    <string name="settings_check_failed">確認できませんでした — 後でもう一度お試しください</string>
+    <string name="settings_faq_expanded">展開済み</string>
+    <string name="settings_faq_collapsed">折りたたみ済み</string>
+    <string name="settings_faq_hide">回答を隠す</string>
+    <string name="settings_faq_show">回答を表示</string>
+
+    <!-- FAQs -->
+    <string name="faq_private_q">非公開のコントリビューションが表示されないのはなぜですか？</string>
+    <string name="faq_private_a">GitHub で許可した場合のみ表示されます。GitHub のプロフィール設定で「Include private contributions on my profile」をオンにすると、次回更新後に反映されます。</string>
+    <string name="faq_frequency_q">どのくらいの頻度で更新されますか？</string>
+    <string name="faq_frequency_a">数時間ごとに自動更新されます（上で間隔を選択できます）。このアプリを開くと常に最新データを取得します。</string>
+    <string name="faq_empty_q">ウィジェットが空または古いままです</string>
+    <string name="faq_empty_a">一度このアプリを開いて更新し、インターネット接続を確認してください。</string>
+    <string name="faq_resize_q">サイズを大きくできますか？</string>
+    <string name="faq_resize_a">はい。ホーム画面でウィジェットを長押しし、端をドラッグしてください。横幅を広げるとより多くの週が表示されます。</string>
+
+    <!-- Add widget help sheet -->
+    <string name="add_widget_title">手動でウィジェットを追加</string>
+    <string name="add_widget_step1_title">ホーム画面を開く</string>
+    <string name="add_widget_step1_body">空きスペースを長押ししてメニューを表示します。</string>
+    <string name="add_widget_step2_title">「ウィジェット」をタップ</string>
+    <string name="add_widget_step2_body">端末によっては「追加」や + ボタンの中にあります。</string>
+    <string name="add_widget_step3_title">「GH Widgets」を探す</string>
+    <string name="add_widget_step3_body">ウィジェットを選んでホーム画面に配置します。</string>
+    <string name="add_widget_step4_title">必要に応じてサイズ変更</string>
+    <string name="add_widget_step4_body">ウィジェットを長押しし、ハンドルをドラッグして調整します。</string>
+
+    <!-- App update dialog -->
+    <string name="update_downloading_title">アップデートをダウンロード中…</string>
+    <string name="update_available_title">アップデートが利用可能</string>
+    <string name="update_version_out">バージョン %1$s が公開されました。</string>
+    <string name="update_version_out_current">バージョン %1$s が公開されました（現在: %2$s）。</string>
+    <string name="update_downloading_body">v%1$s%2$s をダウンロード中。インストーラーが自動的に開きます。</string>
+    <string name="update_tap_body">%1$s 「更新」をタップすると直接ダウンロードしてインストールします。</string>
+    <string name="update_download_failed">ダウンロードに失敗しました。再試行するかブラウザで開いてください。</string>
+    <string name="update_action">更新</string>
+    <string name="update_open_browser">ブラウザで開く</string>
+
+    <!-- Notifications -->
+    <string name="notification_streak_channel">ストリーク保護</string>
+    <string name="notification_streak_title">%1$d 日連続記録をキープしよう</string>
+    <string name="notification_streak_body">今日もコントリビューションして連続記録を維持しましょう。</string>
+
+    <!-- Widget canvas & accessibility -->
+    <string name="widget_layout_classic">クラシック</string>
+    <string name="widget_layout_graph">グラフのみ</string>
+    <string name="widget_layout_numbers">数値</string>
+    <string name="widget_layout_profile">プロフィールカード</string>
+    <string name="widget_this_year">今年</string>
+    <string name="widget_contributions_this_year">今年のコントリビューション</string>
+    <string name="widget_legend_less">少</string>
+    <string name="widget_legend_more">多</string>
+    <string name="widget_streak_none">連続記録なし</string>
+    <string name="widget_streak_one">1日連続</string>
+    <string name="widget_streak_many">%1$s日連続</string>
+    <string name="widget_today_none">今日 0件</string>
+    <string name="widget_today_one">今日 1件</string>
+    <string name="widget_today_many">今日 %1$s件</string>
+    <string name="widget_placeholder_loading_title">グラフを読み込み中…</string>
+    <string name="widget_placeholder_loading_sub">まもなく完了します</string>
+    <string name="widget_placeholder_loading_compact">アクティビティ読込中…</string>
+    <string name="widget_placeholder_failed_title">アクティビティを取得できません</string>
+    <string name="widget_placeholder_failed_sub">タップして接続を確認</string>
+    <string name="widget_placeholder_failed_compact">読込失敗 · タップで再試行</string>
+    <string name="widget_placeholder_setup_title">タップして設定</string>
+    <string name="widget_placeholder_setup_sub">1ステップで GitHub を連携</string>
+    <string name="widget_updated_just_now">たった今更新</string>
+    <string name="widget_updated_min_ago">%1$s分前に更新</string>
+    <string name="widget_updated_one_hour_ago">1時間前に更新</string>
+    <string name="widget_updated_hours_ago">%1$s時間前に更新</string>
+    <string name="widget_updated_yesterday">昨日更新</string>
+    <string name="widget_updated_on">%1$sに更新</string>
+
+    <!-- Streak widget -->
+    <string name="widget_streak_eyebrow">ストリーク</string>
+    <string name="widget_streak_status_active">継続中</string>
+    <string name="widget_streak_status_pending">保留中</string>
+    <string name="widget_streak_status_ended">終了</string>
+    <string name="widget_streak_status_zero">記録なし</string>
+    <string name="widget_streak_status_syncing">同期中</string>
+    <string name="widget_streak_status_offline">オフライン</string>
+    <string name="widget_streak_status_setup">未設定</string>
+    <string name="widget_streak_unit_one">日</string>
+    <string name="widget_streak_unit_many">日</string>
+    <string name="widget_streak_unit_long_one">日連続</string>
+    <string name="widget_streak_unit_long_many">日連続</string>
+    <string name="widget_streak_last_7_days">過去7日間</string>
+    <string name="widget_streak_last_7_days_short">7日</string>
+    <string name="widget_streak_cd_title">GitHub ストリーク。</string>
+    <string name="widget_streak_cd_days_one">1日。</string>
+    <string name="widget_streak_cd_days_many">%1$s日。</string>
+    <string name="widget_streak_cd_at_least_one">1日以上。</string>
+    <string name="widget_streak_cd_at_least_many">%1$s日以上。</string>
+    <string name="widget_streak_state_active_desc">今日のコントリビューションを記録済みです。</string>
+    <string name="widget_streak_state_pending_desc">今日のコントリビューションはまだありません。</string>
+    <string name="widget_streak_state_broken_desc">前回の連続記録は終了しました。</string>
+    <string name="widget_streak_state_zero_desc">現在の連続記録はありません。</string>
+    <string name="widget_streak_state_checking_desc">カレンダーを確認中です。</string>
+    <string name="widget_streak_state_failed_desc">カレンダーを更新できませんでした。</string>
+    <string name="widget_streak_state_setup_desc">GitHub プロフィールを連携してください。</string>
+
+    <!-- Weekly goal widget -->
+    <string name="widget_goal_header">週間目標</string>
+    <string name="widget_goal_badge_met">達成</string>
+    <string name="widget_goal_example_week">サンプル週</string>
+    <string name="widget_goal_of_goal">目標比</string>
+    <string name="widget_goal_of_target">目標 %1$s</string>
+    <string name="widget_goal_met">目標達成</string>
+    <string name="widget_goal_to_go">あと %1$s</string>
+    <string name="widget_goal_ends_today">今日まで</string>
+    <string name="widget_goal_day_left_one">残り1日</string>
+    <string name="widget_goal_days_left_many">残り%1$s日</string>
+    <string name="widget_goal_contributions">コントリビューション</string>
+    <string name="widget_goal_cd">%1$s: 今週 %3$s 件中 %2$s 件のコントリビューション。</string>
+    <string name="widget_contributions_cd">%1$s の GitHub コントリビューション: 今年 %2$s 件</string>
+
+    <!-- Profile widget -->
+    <string name="widget_profile_metric_streak">連続</string>
+    <string name="widget_profile_metric_followers">フォロワー</string>
+    <string name="widget_profile_metric_following">フォロー中</string>
+    <string name="widget_profile_metric_repos">リポジトリ</string>
+    <string name="widget_profile_all_connections">すべてのリンク</string>
+    <string name="widget_profile_website">ウェブサイト</string>
+    <string name="widget_value_unavailable">取得不可</string>
+    <string name="widget_profile_cd_streak_one">%1$s日連続コントリビューション</string>
+    <string name="widget_profile_cd_streak_many">%1$s日連続コントリビューション</string>
+    <string name="widget_profile_cd_followers">フォロワー %1$s人</string>
+    <string name="widget_profile_cd_following">フォロー中 %1$s人</string>
+    <string name="widget_profile_cd_repos">公開リポジトリ %1$s件</string>
+    <string name="widget_profile_open_connection_cd">%1$s を開く: %2$s</string>
+
+    <!-- PR review widgets -->
+    <string name="widget_pr_inbox_header">公開 PR 受信トレイ</string>
+    <string name="widget_connect_profile">GitHub プロフィールを連携</string>
+    <string name="widget_pr_inbox_unavailable">受信トレイ利用不可</string>
+    <string name="widget_pr_inbox_checking">リクエストを確認中…</string>
+    <string name="widget_pr_inbox_found">レビュー依頼あり</string>
+    <string name="widget_pr_inbox_empty">公開レビュー依頼なし</string>
+    <string name="widget_pr_inbox_awaiting">%1$s件 レビュー待ち</string>
+    <string name="widget_pr_inbox_last_check">%1$s · 前回確認</string>
+    <string name="widget_pr_inbox_open_action">PRを開く ↗</string>
+    <string name="widget_review_next_header">公開 · 次のレビュー</string>
+    <string name="widget_review_queue_header">公開 PR キュー</string>
+    <string name="widget_review_open_badge">%1$s件</string>
+    <string name="widget_review_last_check">前回確認</string>
+    <string name="widget_review_check_failed">GitHub を確認できません</string>
+    <string name="widget_review_checking">GitHub を確認中…</string>
+    <string name="widget_review_open_github">GitHub で確認する</string>
+    <string name="widget_age_days">%1$s日</string>
+    <string name="widget_age_hours">%1$s時間</string>
+    <string name="widget_age_minutes">%1$s分</string>
+    <string name="widget_review_example_1">回転後もグラフを表示し続ける</string>
+    <string name="widget_review_example_2">キーボードショートカットを追加</string>
+    <string name="widget_review_example_3">初期設定をわかりやすく改善</string>
+    <string name="widget_review_cd_count_one">%1$s。公開レビュー依頼 1件。</string>
+    <string name="widget_review_cd_count_many">%1$s。公開レビュー依頼 %2$s件。</string>
+    <string name="widget_review_cd_open_item">%1$s（%2$s）を開く。</string>
+    <string name="widget_review_cd_excerpt">説明: %1$s</string>
+    <string name="widget_review_cd_last_check">前回の確認結果を表示中。</string>
+    <string name="widget_review_cd_failed">%1$s。レビュー依頼を確認できませんでした。</string>
+    <string name="widget_review_cd_signed_out">%1$s。タップして GitHub プロフィールを連携。</string>
+    <string name="widget_review_cd_checking">%1$s。公開レビュー依頼を確認中。</string>
+    <string name="widget_review_row_cd">%1$s（%2$s #%3$s）を開く</string>
+    <string name="widget_cd_placeholder_failed">%1$s。GitHub アクティビティを読み込めませんでした。</string>
+    <string name="widget_cd_placeholder_loading">%1$s。GitHub アクティビティを読み込み中。</string>
+    <string name="widget_cd_placeholder_setup">%1$s。タップして設定。</string>
+</resources>

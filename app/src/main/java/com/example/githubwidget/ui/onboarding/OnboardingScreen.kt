@@ -67,9 +67,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -80,6 +82,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.githubwidget.R
 import com.example.githubwidget.data.GitHubApi
 import com.example.githubwidget.data.Lookup
 import com.example.githubwidget.data.Repository
@@ -199,7 +202,7 @@ private fun TopBar(backIsClose: Boolean, onBack: () -> Unit) {
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
             Icon(
                 if (backIsClose) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = if (backIsClose) "Cancel" else "Back",
+                contentDescription = stringResource(if (backIsClose) R.string.action_cancel else R.string.action_back),
                 tint = AppTheme.colors.textPrimary,
             )
         }
@@ -271,26 +274,27 @@ private fun PreviewHero(
                     Column(Modifier.weight(1f)) {
                         if (lookup == null) {
                             Text(
-                                "Sample",
+                                stringResource(R.string.onboarding_sample),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         Text(
-                            if (handle.isBlank()) "Example widget" else "@$handle",
+                            if (handle.isBlank()) stringResource(R.string.onboarding_example_widget) else "@$handle",
                             style = MaterialTheme.typography.labelLarge,
                             color = AppTheme.colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    val styleCd = stringResource(R.string.onboarding_style_cd, design.activeStyle.label)
                     FilledTonalButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onCycleStyle()
                         },
                         modifier = Modifier.widthIn(max = 176.dp).semantics {
-                            contentDescription = "Widget style: ${design.activeStyle.label}. Next style"
+                            contentDescription = styleCd
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
@@ -323,6 +327,7 @@ private fun UsernameStep(
     onNameChange: (String) -> Unit,
     onFound: (Lookup) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -332,7 +337,7 @@ private fun UsernameStep(
     val submit: () -> Unit = submit@{
         if (loading) return@submit
         if (name.isBlank()) {
-            error = "Type your GitHub username to continue."
+            error = context.getString(R.string.onboarding_username_empty_error)
             return@submit
         }
         error = null
@@ -346,7 +351,7 @@ private fun UsernameStep(
                     focusManager.clearFocus()
                     onFound(it)
                 }
-                .onFailure { error = it.message ?: "Something went wrong. Please try again." }
+                .onFailure { error = it.message ?: context.getString(R.string.onboarding_generic_error) }
         }
     }
 
@@ -355,7 +360,7 @@ private fun UsernameStep(
             PreviewHero(design, name, onCycleStyle)
             Spacer(Modifier.height(20.dp))
             Text(
-                if (changingAccount) "Change GitHub profile" else "GitHub on your home screen",
+                stringResource(if (changingAccount) R.string.onboarding_change_profile else R.string.onboarding_hero_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppTheme.colors.textPrimary,
                 modifier = Modifier.semantics { heading() },
@@ -372,7 +377,7 @@ private fun UsernameStep(
                 enabled = !loading,
                 isError = error != null,
                 textStyle = MaterialTheme.typography.titleLarge.copy(color = AppTheme.colors.textPrimary),
-                label = { Text("GitHub username") },
+                label = { Text(stringResource(R.string.onboarding_username_label)) },
                 prefix = {
                     Text("github.com/", color = AppTheme.colors.textSecondary)
                 },
@@ -434,18 +439,19 @@ private fun UsernameStep(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Uses your public profile. No sign-in required.",
+                stringResource(R.string.onboarding_public_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = AppTheme.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
             Spacer(Modifier.height(12.dp))
+            val findingCd = stringResource(R.string.onboarding_finding_cd)
             PrimaryButton(
-                if (loading) "Finding profile…" else "Find my profile",
+                stringResource(if (loading) R.string.onboarding_finding_profile else R.string.onboarding_find_profile),
                 submit,
                 modifier = Modifier.semantics {
                     if (loading) {
-                        contentDescription = "Finding GitHub profile"
+                        contentDescription = findingCd
                         liveRegion = LiveRegionMode.Polite
                     }
                 },
@@ -473,7 +479,7 @@ private fun ConfirmStep(
             PreviewHero(design, login, onCycleStyle, lookup)
             Spacer(Modifier.height(18.dp))
             Text(
-                "Confirm your GitHub profile",
+                stringResource(R.string.onboarding_confirm_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppTheme.colors.textPrimary,
                 modifier = Modifier.semantics { heading() },
@@ -508,15 +514,15 @@ private fun ConfirmStep(
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TelemetryCell("YEAR", numbers.format(stats.total), Modifier.weight(1f))
-                        TelemetryCell("STREAK", "${numbers.format(stats.currentStreak)}d", Modifier.weight(1f))
-                        TelemetryCell("PEAK", numbers.format(stats.bestDay?.count ?: 0), Modifier.weight(1f))
+                        TelemetryCell(stringResource(R.string.onboarding_stat_year), numbers.format(stats.total), Modifier.weight(1f))
+                        TelemetryCell(stringResource(R.string.onboarding_stat_streak), "${numbers.format(stats.currentStreak)}d", Modifier.weight(1f))
+                        TelemetryCell(stringResource(R.string.onboarding_stat_peak), numbers.format(stats.bestDay?.count ?: 0), Modifier.weight(1f))
                     }
                 }
             }
         },
         actions = {
-            PrimaryButton("Use @$login", onConfirm)
+            PrimaryButton(stringResource(R.string.onboarding_use_account, login), onConfirm)
         },
     )
 }

@@ -41,6 +41,7 @@ object GraphPainter {
         val cellGlow: ((col: Int, row: Int, weeks: Int, level: Int) -> Float)? = null,
         val cellGlowColor: Int = Color.WHITE,
         val calendarYearThrough: LocalDate? = null,
+        val locale: Locale = Locale.getDefault(),
     )
 
     /** First day of the week containing [date]. */
@@ -135,7 +136,7 @@ object GraphPainter {
                 val month = labelDate.monthValue
                 if (month != prevMonth) {
                     if (prevMonth != -1 || labelDate.dayOfMonth <= 7) {
-                        val label = labelDate.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                        val label = labelDate.month.getDisplayName(TextStyle.SHORT, spec.locale)
                         labelPaint.getTextBounds(label, 0, label.length, labelBounds)
                         val labelLeft = x + minOf(0, labelBounds.left)
                         val labelRight = x + maxOf(labelPaint.measureText(label), labelBounds.right.toFloat())

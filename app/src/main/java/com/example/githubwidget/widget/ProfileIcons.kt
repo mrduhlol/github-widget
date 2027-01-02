@@ -1,8 +1,11 @@
 package com.example.githubwidget.widget
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.core.graphics.PathParser
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import java.net.URI
 
 /** Lucide 0.468.0 paths (ISC license); additional simple social outlines use the same stroke. */
@@ -28,13 +31,15 @@ internal object ProfileIcons {
             else -> "link"
         }
     }
-    fun label(url: String): String = when (kind(url)) {
+    fun label(url: String, context: Context? = null): String = when (kind(url)) {
         "github" -> "GitHub"
         "linkedin" -> "LinkedIn"
         "x" -> "X"
         "instagram" -> "Instagram"
         "youtube" -> "YouTube"
-        else -> runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: "Website"
+        else -> runCatching { URI(url).host?.removePrefix("www.") }.getOrNull()
+            ?: context?.let { AppLocale.wrap(it).getString(R.string.widget_profile_website) }
+            ?: "Website"
     }
     fun draw(canvas: Canvas, url: String?, x: Float, y: Float, size: Float, color: Int) {
         val symbol = kind(url)

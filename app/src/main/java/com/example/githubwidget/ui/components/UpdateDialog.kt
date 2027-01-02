@@ -20,7 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.githubwidget.R
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
 import com.example.githubwidget.ui.theme.AppTheme
@@ -53,23 +55,26 @@ fun AppUpdateDialog(
         shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
-                if (downloading) "Downloading update…" else "Update available",
+                stringResource(if (downloading) R.string.update_downloading_title else R.string.update_available_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = AppTheme.colors.textPrimary,
             )
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                val versionLine = "Version ${info.latestVersion} is out" +
-                    (if (currentVersion != null) " (you have $currentVersion)." else ".")
+                val versionLine = if (currentVersion != null) {
+                    stringResource(R.string.update_version_out_current, info.latestVersion, currentVersion)
+                } else {
+                    stringResource(R.string.update_version_out, info.latestVersion)
+                }
                 Text(
                     when {
                         downloading -> {
                             val pct = progress?.let { " ${(it * 100).toInt()}%" } ?: ""
-                            "Downloading v${info.latestVersion}$pct. The installer will open automatically."
+                            stringResource(R.string.update_downloading_body, info.latestVersion, pct)
                         }
                         error != null -> error!!
-                        else -> "$versionLine Tap Update to download and install directly."
+                        else -> stringResource(R.string.update_tap_body, versionLine)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (error != null) MaterialTheme.colorScheme.error else AppTheme.colors.textSecondary,
@@ -113,11 +118,11 @@ fun AppUpdateDialog(
                             }
                             .onFailure {
                                 downloading = false
-                                error = "Download failed. Tap Retry or open in browser."
+                                error = context.getString(R.string.update_download_failed)
                             }
                     }
                 }) {
-                    Text(if (error != null) "Retry" else "Update")
+                    Text(stringResource(if (error != null) R.string.action_retry else R.string.update_action))
                 }
             }
         },
@@ -133,14 +138,14 @@ fun AppUpdateDialog(
                             )
                         } catch (_: ActivityNotFoundException) {}
                     }) {
-                        Text("Open in browser")
+                        Text(stringResource(R.string.update_open_browser))
                     }
                 } else {
                     TextButton(onClick = {
                         AppUpdate.markPrompted(context, info.latestVersion)
                         onDismiss()
                     }) {
-                        Text("Later")
+                        Text(stringResource(R.string.action_later))
                     }
                 }
             }

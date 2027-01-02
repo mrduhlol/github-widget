@@ -158,6 +158,9 @@ private enum class EditorTab(val label: String) {
 @Composable
 fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> Unit, onOpenStats: () -> Unit) {
     val context = LocalContext.current
+    val language by Repository.language.collectAsState()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val reviewExample = remember(context, language, configuration.locales) { ReviewCardPainter.example(context) }
     val sharedDesign by Repository.design.collectAsState()
     val design = sharedDesign.copy(layout = layout)
     val realData by Repository.data.collectAsState()
@@ -257,7 +260,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                             avatar = if (realData != null) avatar else null,
                             widthDp = activeSize.widthDp,
                             heightDp = activeSize.heightDp,
-                            inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                            inbox = if (layout.hasReviewColors && inbox.results == null) reviewExample
                                 else inbox.takeIf { layout.isReviewWidget },
                             modifier = if (isProfile) Modifier.fillMaxWidth().aspectRatio(activeSize.widthDp / activeSize.heightDp)
                                 else Modifier.fillMaxWidth().height(when (activeSize) {
@@ -330,7 +333,7 @@ fun DesignScreen(layout: WidgetLayout, initialSize: PreviewSize, onBack: () -> U
                             design = design,
                             data = data,
                             avatar = if (realData != null) avatar else null,
-                            inbox = if (layout.hasReviewColors && inbox.results == null) ReviewCardPainter.example
+                            inbox = if (layout.hasReviewColors && inbox.results == null) reviewExample
                                 else inbox.takeIf { layout.isReviewWidget },
                             onSelect = { style -> update { it.withStyle(layout, style) } },
                         )
@@ -1205,7 +1208,7 @@ internal fun WidgetCatalog(onOpen: (WidgetLayout, PreviewSize) -> Unit, onStats:
                                         avatar = avatar,
                                         widthDp = 240f,
                                         heightDp = 116f,
-                                        inbox = if (itemLayout.hasReviewColors) ReviewCardPainter.example else null,
+                                        inbox = if (itemLayout.hasReviewColors) remember(context, Repository.language.collectAsState().value, androidx.compose.ui.platform.LocalConfiguration.current.locales) { ReviewCardPainter.example(context) } else null,
                                         modifier = Modifier.fillMaxSize().padding(4.dp),
                                     )
                                 }
@@ -1265,6 +1268,9 @@ private fun ShelfAction(title: String, subtitle: String, modifier: Modifier, onC
 @Composable
 private fun WidgetLibrary(onOpen: (WidgetLayout, PreviewSize) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val language by Repository.language.collectAsState()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val reviewExample = remember(context, language, configuration.locales) { ReviewCardPainter.example(context) }
     val totalPlaced = rememberPlacedWidgetCounts().values.sum()
     val design by Repository.design.collectAsState()
     val realData by Repository.data.collectAsState()
@@ -1342,7 +1348,7 @@ private fun WidgetLibrary(onOpen: (WidgetLayout, PreviewSize) -> Unit, onBack: (
                         previewDesign, example ?: realData ?: SampleData.userData, avatar, size.widthDp, size.heightDp,
                         modifier = Modifier.fillMaxSize(),
                         inbox = when {
-                            layout.hasReviewColors -> ReviewCardPainter.example
+                            layout.hasReviewColors -> reviewExample
                             layout.isReviewWidget -> inbox?.takeIf { it.username == username } ?: cachedInbox
                             else -> null
                         },

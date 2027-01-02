@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.githubwidget.MainActivity
 import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.Stats
 import java.time.Duration
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit
 
 class StreakReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val context = applicationContext
+        val context = AppLocale.wrap(applicationContext)
         Repository.init(context)
         if (!isEnabled(context)) return Result.success()
         val data = Repository.data.value ?: return Result.success()
@@ -37,15 +38,15 @@ class StreakReminderWorker(context: Context, params: WorkerParameters) : Corouti
 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return Result.success()
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Streak Rescue", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.notification_streak_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
         val openApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Keep your ${stats.currentStreak}-day streak")
-            .setContentText("Make a contribution today to keep your streak going.")
+            .setContentTitle(context.getString(R.string.notification_streak_title, stats.currentStreak))
+            .setContentText(context.getString(R.string.notification_streak_body))
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()

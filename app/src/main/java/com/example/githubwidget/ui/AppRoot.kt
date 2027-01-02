@@ -56,12 +56,15 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.annotation.StringRes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.githubwidget.R
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
 import com.example.githubwidget.data.Repository
@@ -77,10 +80,10 @@ import com.example.githubwidget.ui.stats.StatsScreen
 import com.example.githubwidget.ui.theme.AppTheme
 import com.example.githubwidget.ui.theme.ExpressiveMotion
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    WIDGET("Widget", AppIcons.Widget),
-    STATS("Stats", AppIcons.Stats),
-    SETTINGS("Settings", Icons.Rounded.Settings),
+enum class Tab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    WIDGET(R.string.tab_widget, AppIcons.Widget),
+    STATS(R.string.tab_stats, AppIcons.Stats),
+    SETTINGS(R.string.tab_settings, Icons.Rounded.Settings),
 }
 
 /**
@@ -315,7 +318,7 @@ private fun MainTabs(
 @Composable
 private fun DestinationLabel(destination: Tab, selected: Boolean) {
     Text(
-        text = destination.label,
+        text = stringResource(destination.labelRes),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1,

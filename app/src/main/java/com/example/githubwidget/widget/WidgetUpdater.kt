@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.example.githubwidget.MainActivity
 import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.data.Repository
 import com.example.githubwidget.data.RefreshState
 import com.example.githubwidget.data.ReviewInbox
@@ -22,6 +23,7 @@ import com.example.githubwidget.design.Background
 import com.example.githubwidget.design.NumberFont
 import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetStyle
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -75,6 +77,7 @@ object WidgetUpdater {
     fun update(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         Repository.init(context)
+        val localizedContext = AppLocale.wrap(context)
         val mgr = AppWidgetManager.getInstance(context)
         val needsRollover = synchronized(renderLock) {
             // Widgets of the same size look identical, so each layer pair is drawn once per pass.
@@ -94,7 +97,7 @@ object WidgetUpdater {
                     val fallback = SizeF(info.minWidth / density, info.minHeight / density)
                     val options = mgr.getAppWidgetOptions(id)
                     try {
-                        mgr.updateAppWidget(id, build(context, id, options, drawn, kind, state, fallback))
+                        mgr.updateAppWidget(id, build(context, localizedContext, id, options, drawn, kind, state, fallback))
                     } catch (error: RuntimeException) {
                         // Some launchers reject updates containing several full-size bitmaps.
                         Log.w("GHWidget", "Retrying widget $id with one compact layout", error)
@@ -105,7 +108,7 @@ object WidgetUpdater {
                             density,
                             isLandscape(context),
                         )
-                        mgr.updateAppWidget(id, buildSize(context, id, size, drawn, 260_000, kind, state))
+                        mgr.updateAppWidget(id, buildSize(context, localizedContext, id, size, drawn, 260_000, kind, state))
                     }
                     markDrawn(context, id)
                 }
@@ -114,7 +117,7 @@ object WidgetUpdater {
                         // Replace the launcher's initial loading view with a way back into the app.
                         runCatching {
                             val fallback = RemoteViews(context.packageName, R.layout.widget_loading)
-                            fallback.setTextViewText(R.id.widget_loading_text, "Couldn't display widget. Tap to open GH Widgets.")
+                            fallback.setTextViewText(R.id.widget_loading_text, localizedContext.getString(R.string.widget_error_display))
                             fallback.setOnClickPendingIntent(R.id.widget_loading_text, PendingIntent.getActivity(
                                 context, 0, Intent(context, MainActivity::class.java)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -209,6 +212,7 @@ object WidgetUpdater {
 
     private fun build(
         context: Context,
+        localizedContext: Context,
         id: Int,
         options: Bundle?,
         drawn: MutableMap<RenderKey, WidgetRenderer.RenderedLayers>,
@@ -231,11 +235,12 @@ object WidgetUpdater {
         if (normalized != activeSize) {
             Log.w("GHWidget", "Corrected launcher bitmap size $activeSize to $normalized; host key retained")
         }
-        return buildSize(context, id, normalized, drawn, pixelBudget, kind, state)
+        return buildSize(context, localizedContext, id, normalized, drawn, pixelBudget, kind, state)
     }
 
     private fun buildSize(
         context: Context,
+        localizedContext: Context,
         id: Int,
         size: SizeF,
         drawn: MutableMap<RenderKey, WidgetRenderer.RenderedLayers>,
@@ -258,7 +263,7 @@ object WidgetUpdater {
         }
         fun render(dark: Boolean) = drawn.getOrPut(RenderKey(design.layout, design.activeStyle, size.width, size.height, dark, pixelBudget, inbox, today)) {
             WidgetRenderer.renderLayers(
-                context, design, data, account.avatar, size.width, size.height, dark, placeholder,
+                localizedContext, design, data, account.avatar, size.width, size.height, dark, placeholder,
                 state.font, maxPixels = pixelBudget, inbox = inbox, today = today,
             )
         }
@@ -286,28 +291,37 @@ object WidgetUpdater {
             WidgetKind.REVIEW_QUEUE -> null
             else -> inbox?.results?.requests?.firstOrNull()
         }
-        val reviewLabel = design.layout.label
-        val desc = if (kind == WidgetKind.STREAK) StreakWidgetPainter.snapshot(data, placeholder).description() else inbox?.let {
+        val locale = AppLocale.activeLocale(localizedContext)
+        val numbers = NumberFormat.getIntegerInstance(locale)
+        val layoutLabel = WidgetStrings.layoutLabel(localizedContext, design.layout)
+        val desc = if (kind == WidgetKind.STREAK) StreakWidgetPainter.snapshot(data, placeholder).description(localizedContext) else inbox?.let {
             val total = it.results?.total
             when {
-                total != null -> "$reviewLabel. $total public review requests." +
-                    (latestReview?.let { request ->
-                        " Open ${request.title}, ${request.repository}." +
-                            (request.excerpt?.let { " Description: $it" } ?: "")
-                    } ?: "") +
-                    if (it.failed) " Showing the last check." else ""
-                it.failed -> "$reviewLabel. Couldn't check for review requests."
-                it.username.isBlank() -> "$reviewLabel. Tap to connect a GitHub profile."
-                else -> "$reviewLabel. Checking for public review requests."
+                total != null -> buildList {
+                    add(
+                        if (total == 1) localizedContext.getString(R.string.widget_review_cd_count_one, layoutLabel)
+                        else localizedContext.getString(R.string.widget_review_cd_count_many, layoutLabel, numbers.format(total)),
+                    )
+                    latestReview?.let { request ->
+                        add(localizedContext.getString(R.string.widget_review_cd_open_item, request.title, request.repository))
+                        request.excerpt?.let { excerpt ->
+                            add(localizedContext.getString(R.string.widget_review_cd_excerpt, excerpt))
+                        }
+                    }
+                    if (it.failed) add(localizedContext.getString(R.string.widget_review_cd_last_check))
+                }.joinToString(" ")
+                it.failed -> localizedContext.getString(R.string.widget_review_cd_failed, layoutLabel)
+                it.username.isBlank() -> localizedContext.getString(R.string.widget_review_cd_signed_out, layoutLabel)
+                else -> localizedContext.getString(R.string.widget_review_cd_checking, layoutLabel)
             }
-        } ?: data?.let { FocusWidgetPainter.accessibilityText(design, it, today) } ?: when (placeholder) {
-            WidgetRenderer.Placeholder.FAILED -> "${design.layout.label}. Couldn't load GitHub activity."
-            WidgetRenderer.Placeholder.LOADING -> "${design.layout.label}. Loading GitHub activity."
-            else -> "${design.layout.label}. Tap to set up."
+        } ?: data?.let { FocusWidgetPainter.accessibilityText(localizedContext, design, it, today) } ?: when (placeholder) {
+            WidgetRenderer.Placeholder.FAILED -> localizedContext.getString(R.string.widget_cd_placeholder_failed, layoutLabel)
+            WidgetRenderer.Placeholder.LOADING -> localizedContext.getString(R.string.widget_cd_placeholder_loading, layoutLabel)
+            else -> localizedContext.getString(R.string.widget_cd_placeholder_setup, layoutLabel)
         }
         val openStats = kind == WidgetKind.CONTRIBUTIONS && data != null
         val contentDescription = if (openStats) {
-            "$desc ${context.getString(R.string.widget_contributions_stats_hint)}"
+            "$desc ${localizedContext.getString(R.string.widget_contributions_stats_hint)}"
         } else desc
         views.setContentDescription(R.id.widget_image_light, contentDescription)
         if (automaticTheme) views.setContentDescription(R.id.widget_image_dark, contentDescription)
@@ -334,7 +348,10 @@ object WidgetUpdater {
                 views.addView(R.id.widget_review_rows, RemoteViews(context.packageName, R.layout.widget_review_row))
                 queueRows.forEach { request ->
                     val row = RemoteViews(context.packageName, R.layout.widget_review_row)
-                    row.setContentDescription(R.id.widget_review_row, "Open ${request.title}, ${request.repository} #${request.number}")
+                    row.setContentDescription(
+                        R.id.widget_review_row,
+                        localizedContext.getString(R.string.widget_review_row_cd, request.title, request.repository, request.number),
+                    )
                     row.setOnClickPendingIntent(R.id.widget_review_row, openReview(request))
                     views.addView(R.id.widget_review_rows, row)
                 }
@@ -343,7 +360,7 @@ object WidgetUpdater {
         views.removeAllViews(R.id.widget_connections)
         if (design.layout == WidgetLayout.PROFILE && data != null) {
             val pad = WidgetRenderer.contentPaddingDp(size.width, size.height)
-            val dock = FocusWidgetPainter.profileDock(size.width - 2 * pad, size.height - 2 * pad, design, data)
+            val dock = FocusWidgetPainter.profileDock(size.width - 2 * pad, size.height - 2 * pad, design, data, localizedContext)
             views.setViewVisibility(R.id.widget_connections, if (dock.isEmpty()) View.GONE else View.VISIBLE)
             val px = (pad * context.resources.displayMetrics.density).toInt()
             val bottomPad = (pad - FocusWidgetPainter.PROFILE_FOOTER_OFFSET).coerceAtLeast(0f)
@@ -351,7 +368,12 @@ object WidgetUpdater {
                 (bottomPad * context.resources.displayMetrics.density).toInt())
             dock.forEach { item ->
                 val button = RemoteViews(context.packageName, R.layout.widget_connection)
-                button.setContentDescription(R.id.widget_connection, item.url?.let { "Open ${ProfileIcons.label(it)}: $it" } ?: item.label)
+                button.setContentDescription(
+                    R.id.widget_connection,
+                    item.url?.let {
+                        localizedContext.getString(R.string.widget_profile_open_connection_cd, ProfileIcons.label(it, localizedContext), it)
+                    } ?: item.label,
+                )
                 val action = item.url?.let { url ->
                     PendingIntent.getActivity(context, 0,
                         Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)),

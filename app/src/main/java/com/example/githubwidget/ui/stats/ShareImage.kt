@@ -38,19 +38,25 @@ import java.io.File
 import java.io.IOException
 import java.text.NumberFormat
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.Year
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class ShareTemplate(val label: String) {
+enum class ShareTemplate(val label: String, val artwork: Boolean = false) {
+    SKYLINE("Skyline", true),
+    OVERPRINT("Overprint", true),
+    PLANET("Orbit", true),
+    WAVEFORM("Pulse", true),
     ALPINE("Alpine"),
-    ORBIT("Orbit"),
+    ORBIT("Orbit Classic"),
     SPEEDWAY("Speedway"),
     VINYL("Vinyl"),
     LETTERPRESS("Letterpress"),
-    PULSE("Pulse"),
+    PULSE("Pulse Classic"),
     STORY_RIBBON("Story Ribbon"),
     EDITORIAL_DARK("Editorial"),
     NOTHING_OS("Nothing OS"),
@@ -106,7 +112,7 @@ enum class ShareBgPreset(val label: String, val top: Int?, val bottom: Int?, val
 }
 
 data class ShareConfig(
-    val template: ShareTemplate = ShareTemplate.EDITORIAL_DARK,
+    val template: ShareTemplate = ShareTemplate.SKYLINE,
     val format: ShareFormat = ShareFormat.POST,
     val headline: ShareHeadline = ShareHeadline.TOTAL,
     val exportType: ExportType = ExportType.PNG,
@@ -146,7 +152,7 @@ data class ShareConfig(
         fun load(context: Context, fallbackFont: NumberFont, fallbackShape: CellShape): ShareConfig {
             val p = context.getSharedPreferences("share_studio_prefs", Context.MODE_PRIVATE)
             return ShareConfig(
-                template = ShareTemplate.entries.firstOrNull { it.name == p.getString("template", null) } ?: ShareTemplate.EDITORIAL_DARK,
+                template = ShareTemplate.entries.firstOrNull { it.name == p.getString("template", null) } ?: ShareTemplate.SKYLINE,
                 format = ShareFormat.entries.firstOrNull { it.name == p.getString("format", null) } ?: ShareFormat.POST,
                 headline = ShareHeadline.entries.firstOrNull { it.name == p.getString("headline", null) } ?: ShareHeadline.TOTAL,
                 exportType = ExportType.entries.firstOrNull { it.name == p.getString("exportType", null) } ?: ExportType.PNG,
@@ -417,6 +423,11 @@ internal object ShareImage {
         val chosenFont = config.numberFont ?: if (theme.useDotMatrixNumbers) NumberFont.DOT_MATRIX else numberFont
         val bold = { weight: Int -> NumberFont.typeface(context, chosenFont, weight) }
 
+        if (config.template.artwork) {
+            drawStudioPoster(c, data, avatar, config, theme, stats, numbers, bold, p)
+            c.restoreToCount(save)
+            return
+        }
         if (config.template == ShareTemplate.VINYL || config.template == ShareTemplate.LETTERPRESS ||
             config.template == ShareTemplate.PULSE || config.template == ShareTemplate.ALPINE ||
             config.template == ShareTemplate.ORBIT || config.template == ShareTemplate.SPEEDWAY
@@ -725,6 +736,119 @@ internal object ShareImage {
         c.restore()
     }
 
+
+    private fun drawStudioPoster(
+        c: Canvas, data: UserData, avatar: Bitmap?, config: ShareConfig, theme: PosterTheme,
+        stats: Stats, numbers: NumberFormat, bold: (Int) -> Typeface, progress: Float,
+    ) {
+        val w = config.format.width.toFloat()
+        val h = config.format.height.toFloat()
+        val wide = config.format == ShareFormat.WIDE
+        val story = config.format == ShareFormat.STORY
+        val paper = config.template == ShareTemplate.OVERPRINT
+        val centered = !wide && (config.template == ShareTemplate.PLANET || config.template == ShareTemplate.WAVEFORM)
+        val pad = 56f
+        val ink = theme.textPrimary
+        val muted = theme.textSecondary
+        val accent = theme.accent
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val counts = studioCounts(data.contributions.days, today)
+        c.drawRect(0f, 0f, w, h, Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
+        })
+        if (!paper && theme.isDark) {
+            val random = java.util.Random(31)
+            val star = Paint(Paint.ANTI_ALIAS_FLAG)
+            repeat((w * h / 8500).toInt()) {
+                star.color = ColorUtils.setAlphaComponent(ink, 45 + random.nextInt(110))
+                c.drawCircle(random.nextFloat() * w, random.nextFloat() * h, 1f + random.nextFloat() * 1.8f, star)
+            }
+        }
+        val rule = Paint().apply {
+            color = if (paper) ink else ColorUtils.setAlphaComponent(ink, 64)
+            strokeWidth = if (paper) 5f else 2f
+        }
+        val top = if (story) 94f else 42f
+        val login = data.profile?.login ?: data.contributions.username
+        if (config.showProfile) {
+            val name = text(38f, ink, bold = true)
+            drawAvatar(c, avatar, login, pad, top, 58f, accent, ink)
+            c.drawText(ellipsize("@$login", name, w - 2 * pad - 342f), pad + 76f, top + 42f, name)
+        }
+        val year = text(35f, ink, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        c.drawText("${today.minusYears(1).year} – ${today.year}", w - pad, top + 42f, year)
+        if (paper) c.drawLine(pad, top + 80f, w - pad, top + 80f, rule)
+
+        val (value, label) = headline(config, stats, numbers)
+        val anchor = if (centered) w / 2 else pad
+        val align = if (centered) Paint.Align.CENTER else Paint.Align.LEFT
+        val valueY = when (config.format) {
+            ShareFormat.STORY -> 461f
+            ShareFormat.WIDE -> 411f
+            ShareFormat.POST -> 336f
+            ShareFormat.SQUARE -> 285f
+        }
+        val maxWidth = if (wide) w * .4f else w - 2 * pad
+        val digits = numberPaint(valueY - top - 36f, ink, bold(800)).apply {
+            textAlign = align
+            letterSpacing = -.035f
+            textSize *= minOf(1f, maxWidth / measureText(value))
+        }
+        c.drawText(value, anchor, valueY, digits)
+        val caption = text(37f, if (paper || !theme.isDark) ink else accent, bold = true).apply {
+            textAlign = align
+            letterSpacing = .12f
+        }
+        val captionY = valueY + digits.descent() + 45f
+        c.drawText(label.uppercase(Locale.ROOT), anchor, captionY, caption)
+
+        val peak = stats.bestDay?.takeIf { config.showPeakCallout && it.count > 0 }
+        val details = buildList {
+            if (config.showArchetype && stats.total > 0) add(archetype(stats).badge)
+            if (peak != null) add("Peak  ${peak.date.format(DateTimeFormatter.ofPattern("MMM d"))} · ${numbers.format(peak.count)}")
+        }
+        val footer = h - (if (story) 90f else 38f)
+        val detailY = footer - if (config.showStatsStrip) 168f else 0f
+        val artBottom = detailY - if (details.isNotEmpty() || config.showBranding) 50f else 0f
+        val bounds = if (wide) RectF(w * .455f, top + 90f, w, artBottom)
+            else RectF(0f, captionY + 16f, w, artBottom)
+        when (config.template) {
+            ShareTemplate.SKYLINE -> drawSkylineArt(c, bounds, counts, accent, !theme.isDark, config, progress)
+            ShareTemplate.OVERPRINT -> drawOverprintArt(c, bounds, counts, accent, !theme.isDark, config, progress)
+            ShareTemplate.PLANET -> drawPlanetArt(c, bounds, counts, accent, !theme.isDark, config, progress)
+            ShareTemplate.WAVEFORM -> drawWaveformArt(c, bounds, counts, accent, !theme.isDark, config, progress)
+            else -> error("Unsupported studio artwork")
+        }
+        val note = text(27f, muted, bold = true)
+        val brand = if (config.showBranding) "GH Widgets" else ""
+        val room = w - 2 * pad - note.measureText(brand) - 20f
+        c.drawText(ellipsize(details.joinToString("    /    "), note, room), pad, detailY, note)
+        note.textAlign = Paint.Align.RIGHT
+        c.drawText(brand, w - pad, detailY, note)
+        if (!config.showStatsStrip) return
+
+        c.drawLine(pad, footer - 128f, w - pad, footer - 128f, rule)
+        val metrics = listOf(
+            "Contributions" to stats.total, "Active days" to stats.activeDays,
+            "Best streak" to stats.longestStreak, "Current streak" to stats.currentStreak,
+        ).filterIndexed { i, _ -> i != when (config.headline) {
+            ShareHeadline.TOTAL -> 0
+            ShareHeadline.ACTIVE_DAYS -> 1
+            ShareHeadline.STREAK -> 2
+        } }
+        val columnWidth = (w - 2 * pad) / 3 - 16f
+        metrics.forEachIndexed { i, (title, count) ->
+            val x = pad + i * (w / 2 - pad)
+            val alignment = listOf(Paint.Align.LEFT, Paint.Align.CENTER, Paint.Align.RIGHT)[i]
+            val metric = numbers.format(count) + if (title.endsWith("streak")) "d" else ""
+            val paint = numberPaint(56f, ink, bold(700)).apply {
+                textAlign = alignment
+                textSize *= minOf(1f, columnWidth / measureText(metric))
+            }
+            c.drawText(metric, x, footer - 51f, paint)
+            c.drawText(title, x, footer, text(32f, muted).apply { textAlign = alignment })
+        }
+    }
 
     private fun drawPoster(
         c: Canvas, data: UserData, avatar: Bitmap?, design: WidgetDesign, config: ShareConfig,
@@ -1114,7 +1238,8 @@ internal object ShareImage {
         bgPreset: ShareBgPreset = ShareBgPreset.AUTO,
         dotPaletteId: String? = null,
     ): PosterTheme {
-        val isLight = if (bgPreset != ShareBgPreset.AUTO) bgPreset.light else (template == ShareTemplate.CLEAN_LIGHT || template == ShareTemplate.LETTERPRESS)
+        val isLight = if (bgPreset != ShareBgPreset.AUTO) bgPreset.light else
+            template == ShareTemplate.CLEAN_LIGHT || template == ShareTemplate.LETTERPRESS || template == ShareTemplate.OVERPRINT
         val effectiveDesign = design.copy(
             paletteId = dotPaletteId ?: design.paletteId,
             background = if (isLight) Background.LIGHT else Background.DARK,
@@ -1123,6 +1248,18 @@ internal object ShareImage {
         val palette = Palettes.colors(context, effectiveDesign, dark = !isLight)
         val cellR = cellShapeOverride?.radiusFraction
         val base = when (template) {
+            ShareTemplate.SKYLINE, ShareTemplate.OVERPRINT, ShareTemplate.PLANET, ShareTemplate.WAVEFORM -> {
+                val (bg, accent) = when (template) {
+                    ShareTemplate.OVERPRINT -> 0xFFF6F1E5.toInt() to 0xFFFF471C.toInt()
+                    ShareTemplate.PLANET -> 0xFF0D0920.toInt() to 0xFFC4A2FF.toInt()
+                    ShareTemplate.WAVEFORM -> 0xFF05090F.toInt() to 0xFF72FFBC.toInt()
+                    else -> 0xFF061011.toInt() to 0xFF72FFBC.toInt()
+                }
+                val ink = if (isLight) 0xFF181813.toInt() else 0xFFFCFCFF.toInt()
+                val muted = if (isLight) 0xFF544F48.toInt() else 0xFFC0CACE.toInt()
+                PosterTheme(bg, bg, bg, muted, ink, muted, if (dotPaletteId == null) accent else palette.accent,
+                    palette.levels, !isLight, 0f)
+            }
             ShareTemplate.ALPINE, ShareTemplate.ORBIT, ShareTemplate.SPEEDWAY,
             ShareTemplate.VINYL, ShareTemplate.LETTERPRESS, ShareTemplate.PULSE -> {
                 val paper = template == ShareTemplate.LETTERPRESS

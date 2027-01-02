@@ -14,6 +14,8 @@ import android.text.TextPaint
 import android.text.StaticLayout
 import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.Stats
 import com.example.githubwidget.data.UserData
@@ -103,7 +105,8 @@ object WidgetRenderer {
         layer: RenderLayer = RenderLayer.ALL,
         today: LocalDate = LocalDate.now(ZoneOffset.UTC),
     ): Bitmap {
-        val density = context.resources.displayMetrics.density
+        val localizedContext = AppLocale.wrap(context)
+        val density = localizedContext.resources.displayMetrics.density
         var scale = density
         val px = widthDp * heightDp * density * density
         val budget = maxPixels.coerceAtLeast(1).toFloat()
@@ -121,7 +124,7 @@ object WidgetRenderer {
             isDark -> 0xFF15181C.toInt()
             else -> 0xFFF8F9FA.toInt()
         }
-        val baseColors = Palettes.colors(context, design, isDark, cardOverride = surface).copy(
+        val baseColors = Palettes.colors(localizedContext, design, isDark, cardOverride = surface).copy(
             border = if (isDark) 0xFF2C3137.toInt() else 0xFFE0E4E8.toInt(),
             textPrimary = if (isDark) 0xFFF2F4F6.toInt() else 0xFF19212A.toInt(),
             textSecondary = if (isDark) 0xFFABB4BE.toInt() else 0xFF53616E.toInt(),
@@ -135,15 +138,15 @@ object WidgetRenderer {
             font
         }
         if (design.layout.hasReviewColors) {
-            ReviewCardPainter.draw(Canvas(bmp), scale, widthDp, heightDp, design, inbox, isDark, styleRenderer, styleTokens, layer)
+            ReviewCardPainter.draw(Canvas(bmp), scale, widthDp, heightDp, localizedContext, design, inbox, isDark, styleRenderer, styleTokens, layer)
             return bmp
         }
         if (design.layout == WidgetLayout.STREAK) {
-            AuroraStreakPainter.draw(Canvas(bmp), scale, context, design, effectiveFont,
+            AuroraStreakPainter.draw(Canvas(bmp), scale, localizedContext, design, effectiveFont,
                 StreakWidgetPainter.snapshot(data, placeholder), styleRenderer, styleTokens, layer)
             return bmp
         }
-        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, context, effectiveFont, replayElapsedMs, styleRenderer, styleTokens, layer, today)
+        Painter(Canvas(bmp), scale, widthDp, heightDp, design, colors, localizedContext, effectiveFont, replayElapsedMs, styleRenderer, styleTokens, layer, today)
             .draw(data, avatar, placeholder, inbox, weeklyGoalPreviewDate)
         return bmp
     }
@@ -163,7 +166,8 @@ object WidgetRenderer {
         val layer: RenderLayer = RenderLayer.ALL,
         val today: LocalDate,
     ) {
-        val numbers: NumberFormat = NumberFormat.getIntegerInstance()
+        val locale = AppLocale.activeLocale(context)
+        val numbers: NumberFormat = NumberFormat.getIntegerInstance(locale)
         val seeThrough = design.opacity < 45
         fun dp(v: Float) = v * s
 
@@ -231,15 +235,17 @@ object WidgetRenderer {
             }
 
             drawPullRequestMark(markX, headerY - dp(4f), accent)
-            line("PUBLIC PR INBOX", area.left + dp(22f), headerY, area.width() - dp(22f), mono)
+            line(context.getString(R.string.widget_pr_inbox_header), area.left + dp(22f), headerY, area.width() - dp(22f), mono)
 
-            val title = newest?.title ?: when {
-                inbox == null || inbox.username.isBlank() -> "Connect a GitHub profile"
-                inbox.failed -> "Inbox unavailable"
-                results == null -> "Checking for requests…"
-                results.total > 0 -> "Review requests found"
-                else -> "No public review requests"
-            }
+            val title = newest?.title ?: context.getString(
+                when {
+                    inbox == null || inbox.username.isBlank() -> R.string.widget_connect_profile
+                    inbox.failed -> R.string.widget_pr_inbox_unavailable
+                    results == null -> R.string.widget_pr_inbox_checking
+                    results.total > 0 -> R.string.widget_pr_inbox_found
+                    else -> R.string.widget_pr_inbox_empty
+                },
+            )
             val titlePaint = text(if (compact || wDp < 180f) 16f else 24f, colors.textPrimary, bold = true)
             val titleY = area.top + dp(if (compact) 32f else 42f)
             line(title, area.left, titleY, area.width(), titlePaint)
@@ -255,8 +261,8 @@ object WidgetRenderer {
 
             val footer = when {
                 results != null && (results.total > 0 || inbox.failed) -> {
-                    val count = "${numbers.format(results.total)} awaiting review"
-                    if (inbox.failed) "$count · last check" else count
+                    val count = context.getString(R.string.widget_pr_inbox_awaiting, numbers.format(results.total))
+                    if (inbox.failed) context.getString(R.string.widget_pr_inbox_last_check, count) else count
                 }
                 else -> null
             }
@@ -267,7 +273,7 @@ object WidgetRenderer {
                 }
                 canvas.drawLine(area.left, footerY - dp(14f), area.right, footerY - dp(14f), divider)
 
-                val action = "Open PR ↗"
+                val action = context.getString(R.string.widget_pr_inbox_open_action)
                 val openWidth = open.measureText(action)
                 val showAction = newest != null && area.width() - openWidth >= dp(155f)
                 val footerWidth = if (showAction) area.width() - openWidth - dp(12f) else area.width()
@@ -388,6 +394,7 @@ object WidgetRenderer {
                     monthLabelHeightPx = labelPaint?.let { maxOf(dp(15f), it.lineHeight() + dp(3f)) } ?: 0f,
                     replayElapsedMs = replayElapsedMs,
                     calendarYearThrough = today,
+                    locale = locale,
                 ),
             )
             return if (targetArea === area) grid else area
@@ -487,7 +494,7 @@ object WidgetRenderer {
                 val numStr = numbers.format(data.contributions.calendarYearTotal(today))
                 val label = text(11f, colors.textSecondary)
                 val available = right - left
-                val suffix = " this year"
+                val suffix = " " + context.getString(R.string.widget_this_year)
                 val labelW = label.measureText(suffix)
                 if (r.width() > dp(220f) && available >= num.measureText(numStr) + labelW +
                     (if (design.showName) dp(48f) else 0f)) {
@@ -516,8 +523,8 @@ object WidgetRenderer {
         fun drawFooter(r: RectF, stats: Stats) {
             val end = r.right
             val parts = buildList {
-                if (design.showStreak) add(streakText(stats.currentStreak))
-                if (design.showToday) add(todayText(stats.today))
+                if (design.showStreak) add(streakText(context, stats.currentStreak))
+                if (design.showToday) add(todayText(context, stats.today))
             }
             val p = text(11f, colors.textSecondary)
             val base = p.baseline(r.centerY())
@@ -537,12 +544,14 @@ object WidgetRenderer {
             // "Less ▪▪▪▪▪ More" legend on the right when there's plenty of room.
             val legendW = dp(5 * 10f + 4 * 3f)
             val labelP = text(10f, colors.textSecondary)
-            val lessW = labelP.measureText("Less ")
-            val moreW = labelP.measureText(" More")
+            val lessLabel = context.getString(R.string.widget_legend_less)
+            val moreLabel = context.getString(R.string.widget_legend_more)
+            val lessW = labelP.measureText("$lessLabel ")
+            val moreW = labelP.measureText(" $moreLabel")
             val total = lessW + legendW + moreW
             if (end - x > total + dp(8f)) {
                 var lx = end - total
-                canvas.drawText("Less", lx, labelP.baseline(r.centerY()), labelP)
+                canvas.drawText(lessLabel, lx, labelP.baseline(r.centerY()), labelP)
                 lx += lessW
                 val cell = dp(10f)
                 val cp = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -553,7 +562,7 @@ object WidgetRenderer {
                     canvas.drawRoundRect(RectF(lx, top, lx + cell, top + cell), cr, cr, cp)
                     lx += cell + if (lvl < 4) dp(3f) else 0f
                 }
-                canvas.drawText(" More", lx, labelP.baseline(r.centerY()), labelP)
+                canvas.drawText(" $moreLabel", lx, labelP.baseline(r.centerY()), labelP)
             }
         }
 
@@ -580,12 +589,12 @@ object WidgetRenderer {
                 big.fit(r.width(), total)
                 while (big.lineHeight() > r.height() && big.textSize > dp(8f)) big.textSize -= dp(0.5f)
                 addRow(total, big, 0f)
-                val caption = "contributions this year"
+                val caption = context.getString(R.string.widget_contributions_this_year)
                 addRow(caption, label.fit(r.width(), caption), 2f)
             }
             val lines = buildList {
-                if (design.showStreak) add(streakText(stats.currentStreak))
-                if (design.showToday) add(todayText(stats.today))
+                if (design.showStreak) add(streakText(context, stats.currentStreak))
+                if (design.showToday) add(todayText(context, stats.today))
             }
             val joined = lines.joinToString("  \u00b7  ")
             if (compact && small.measureText(joined) <= r.width()) {
@@ -618,23 +627,27 @@ object WidgetRenderer {
                 canvas.drawOval(rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader })
             } else {
                 canvas.drawOval(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.levels[2] })
-                val letter = (data.profile?.displayName ?: data.contributions.username).take(1).uppercase()
+                val letter = (data.profile?.displayName ?: data.contributions.username).take(1).uppercase(locale)
                 val p = text(minOf(12f, size / s / 2f), colors.textPrimary, bold = true).apply { textAlign = Paint.Align.CENTER }
                 canvas.drawText(letter, rect.centerX(), p.baseline(rect.centerY()), p)
             }
         }
 
         fun drawPlaceholder(area: RectF, placeholder: Placeholder) {
-            val title = when (placeholder) {
-                Placeholder.LOADING -> "Loading your graph…"
-                Placeholder.FAILED -> "Couldn't load GitHub activity"
-                else -> "Tap to set up"
-            }
-            val sub = when (placeholder) {
-                Placeholder.LOADING -> "This only takes a moment"
-                Placeholder.FAILED -> "Tap to check your connection"
-                else -> "Connect your GitHub in one step"
-            }
+            val title = context.getString(
+                when (placeholder) {
+                    Placeholder.LOADING -> R.string.widget_placeholder_loading_title
+                    Placeholder.FAILED -> R.string.widget_placeholder_failed_title
+                    else -> R.string.widget_placeholder_setup_title
+                },
+            )
+            val sub = context.getString(
+                when (placeholder) {
+                    Placeholder.LOADING -> R.string.widget_placeholder_loading_sub
+                    Placeholder.FAILED -> R.string.widget_placeholder_failed_sub
+                    else -> R.string.widget_placeholder_setup_sub
+                },
+            )
             val t = medium(14f, colors.textPrimary)
             val st = text(11f, colors.textSecondary)
             val showDetails = area.height() > dp(70f)
@@ -644,11 +657,13 @@ object WidgetRenderer {
                 canvas.drawText(ellipsize(sub, st, area.width()), area.left, top + t.lineHeight() + dp(6f) - st.ascent(), st)
                 top += t.lineHeight() + st.lineHeight() + dp(16f)
             } else if (area.height() >= dp(20f)) {
-                val status = when (placeholder) {
-                    Placeholder.LOADING -> "Loading activity…"
-                    Placeholder.FAILED -> "Load failed · tap to retry"
-                    else -> "Tap to set up"
-                }
+                val status = context.getString(
+                    when (placeholder) {
+                        Placeholder.LOADING -> R.string.widget_placeholder_loading_compact
+                        Placeholder.FAILED -> R.string.widget_placeholder_failed_compact
+                        else -> R.string.widget_placeholder_setup_title
+                    },
+                )
                 val compact = medium(12f, colors.textPrimary)
                 canvas.drawText(ellipsize(status, compact, area.width()),
                     area.left, area.centerY() - (compact.ascent() + compact.descent()) / 2f, compact)
@@ -666,6 +681,7 @@ object WidgetRenderer {
                         weekStartsMonday = design.weekStartsMonday,
                         weeks = null,
                         maxCellPx = dp(12f),
+                        locale = locale,
                     ),
                 )
             }
@@ -690,10 +706,30 @@ object WidgetRenderer {
         else -> "$days day streak"
     }
 
+    fun streakText(context: Context, days: Int): String {
+        val localized = AppLocale.wrap(context)
+        val nf = NumberFormat.getIntegerInstance(AppLocale.activeLocale(localized))
+        return when (days) {
+            0 -> localized.getString(R.string.widget_streak_none)
+            1 -> localized.getString(R.string.widget_streak_one)
+            else -> localized.getString(R.string.widget_streak_many, nf.format(days))
+        }
+    }
+
     fun todayText(count: Int) = when (count) {
         0 -> "None today"
         1 -> "1 today"
         else -> "$count today"
+    }
+
+    fun todayText(context: Context, count: Int): String {
+        val localized = AppLocale.wrap(context)
+        val nf = NumberFormat.getIntegerInstance(AppLocale.activeLocale(localized))
+        return when (count) {
+            0 -> localized.getString(R.string.widget_today_none)
+            1 -> localized.getString(R.string.widget_today_one)
+            else -> localized.getString(R.string.widget_today_many, nf.format(count))
+        }
     }
 
     fun updatedAgo(fetchedAt: Long, now: Long = System.currentTimeMillis()): String {
@@ -706,6 +742,27 @@ object WidgetRenderer {
             else -> "Updated on " + java.time.Instant.ofEpochMilli(fetchedAt)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                 .format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault()))
+        }
+    }
+
+    fun updatedAgo(context: Context, fetchedAt: Long, now: Long = System.currentTimeMillis()): String {
+        val localized = AppLocale.wrap(context)
+        val locale = AppLocale.activeLocale(localized)
+        val nf = NumberFormat.getIntegerInstance(locale)
+        val minutes = ((now - fetchedAt) / 60_000).coerceAtLeast(0)
+        return when {
+            minutes < 1 -> localized.getString(R.string.widget_updated_just_now)
+            minutes < 60 -> localized.getString(R.string.widget_updated_min_ago, nf.format(minutes))
+            minutes < 24 * 60 -> (minutes / 60).toInt().let {
+                if (it == 1) localized.getString(R.string.widget_updated_one_hour_ago)
+                else localized.getString(R.string.widget_updated_hours_ago, nf.format(it))
+            }
+            minutes < 48 * 60 -> localized.getString(R.string.widget_updated_yesterday)
+            else -> {
+                val date = java.time.Instant.ofEpochMilli(fetchedAt)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                localized.getString(R.string.widget_updated_on, WidgetStrings.formatMonthDay(date, locale))
+            }
         }
     }
 }

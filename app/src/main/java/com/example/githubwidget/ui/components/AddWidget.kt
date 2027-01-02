@@ -29,8 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.githubwidget.ContributionWidgetProvider
+import com.example.githubwidget.R
 import com.example.githubwidget.ui.theme.AppTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,16 +90,16 @@ fun AddWidgetHelpSheet(onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         ) {
-            Text("Add a widget manually", style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary)
+            Text(stringResource(R.string.add_widget_title), style = MaterialTheme.typography.headlineSmall, color = AppTheme.colors.textPrimary)
             Spacer(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Step(1, "Open your home screen", "Touch and hold an empty spot until a menu appears.")
-                Step(2, "Tap “Widgets”", "On some phones it's under “Add” or the + button.")
-                Step(3, "Find “GH Widgets”", "Choose a widget and place it on your home screen.")
-                Step(4, "Resize if needed", "Touch and hold the widget and drag its resize handles if available.")
+                Step(1, stringResource(R.string.add_widget_step1_title), stringResource(R.string.add_widget_step1_body))
+                Step(2, stringResource(R.string.add_widget_step2_title), stringResource(R.string.add_widget_step2_body))
+                Step(3, stringResource(R.string.add_widget_step3_title), stringResource(R.string.add_widget_step3_body))
+                Step(4, stringResource(R.string.add_widget_step4_title), stringResource(R.string.add_widget_step4_body))
             }
             Spacer(Modifier.height(24.dp))
-            PrimaryButton("Got it", onDismiss)
+            PrimaryButton(stringResource(R.string.action_got_it), onDismiss)
         }
     }
 }

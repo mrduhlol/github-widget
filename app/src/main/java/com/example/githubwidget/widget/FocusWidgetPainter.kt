@@ -3,13 +3,13 @@ package com.example.githubwidget.widget
 import android.content.Context
 import android.graphics.*
 import android.text.TextPaint
+import com.example.githubwidget.R
 import com.example.githubwidget.data.*
 import com.example.githubwidget.design.*
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.min
@@ -46,34 +46,65 @@ internal object FocusWidgetPainter {
     data class DockItem(val label: String, val url: String?)
 
     /** Coordinates use the renderer's content rectangle; each link gets at least 48dp. */
-    fun profileDock(contentWidth: Float, contentHeight: Float, design: WidgetDesign, data: UserData): List<DockItem> {
+    fun profileDock(
+        contentWidth: Float,
+        contentHeight: Float,
+        design: WidgetDesign,
+        data: UserData,
+        context: Context? = null,
+    ): List<DockItem> {
         if (contentHeight < 120f || contentWidth < PROFILE_LINK_SIZE) return emptyList()
         val links = profileLinks(design, data)
         val capacity = (contentWidth / PROFILE_LINK_SIZE).toInt().coerceIn(1, 6)
+        val allConnections = context?.let { AppLocale.wrap(it).getString(R.string.widget_profile_all_connections) }
+            ?: "All connections"
         return if (links.size <= capacity) links.map { DockItem(it.label, it.url) }
-        else links.take(capacity - 1).map { DockItem(it.label, it.url) } + DockItem("All connections", null)
+        else links.take(capacity - 1).map { DockItem(it.label, it.url) } + DockItem(allConnections, null)
     }
 
-    private fun compactCount(value: Int): String = when {
-        value >= 1_000_000 -> String.format(java.util.Locale.getDefault(), "%.1fM", value / 1_000_000f)
-        value >= 10_000 -> String.format(java.util.Locale.getDefault(), "%.1fk", value / 1_000f)
-        else -> NumberFormat.getIntegerInstance().format(value)
+    private fun compactCount(value: Int, locale: Locale = Locale.getDefault()): String = when {
+        value >= 1_000_000 -> String.format(locale, "%.1fM", value / 1_000_000f)
+        value >= 10_000 -> String.format(locale, "%.1fk", value / 1_000f)
+        else -> NumberFormat.getIntegerInstance(locale).format(value)
     }
 
-    private data class ProfileMetric(val value: Int?, val label: String, val spokenLabel: String)
+    private data class ProfileMetric(val value: Int?, val label: String, val spoken: String)
 
-    private fun profileMetrics(design: WidgetDesign, data: UserData): List<ProfileMetric> = buildList {
-        fun addMetric(count: ProfileCount, enabled: Boolean, value: Int?, spokenLabel: String) {
+    private fun profileMetrics(design: WidgetDesign, data: UserData, context: Context? = null): List<ProfileMetric> = buildList {
+        val localized = context?.let { AppLocale.wrap(it) }
+        val locale = localized?.let { AppLocale.activeLocale(it) } ?: Locale.getDefault()
+        val nf = NumberFormat.getIntegerInstance(locale)
+        val unavailable = localized?.getString(R.string.widget_value_unavailable) ?: "Unavailable"
+        fun formatted(value: Int?) = value?.let(nf::format) ?: unavailable
+        fun addMetric(
+            count: ProfileCount,
+            enabled: Boolean,
+            value: Int?,
+            labelRes: Int,
+            spokenRes: Int,
+            fallbackSpoken: String,
+        ) {
             if (design.profileStreakReplaces == count) {
                 val streak = activity(data).streak
-                add(ProfileMetric(streak, "Streak", if (streak == 1) "day contribution streak" else "days contribution streak"))
+                val label = localized?.getString(R.string.widget_profile_metric_streak) ?: "Streak"
+                val spoken = localized?.getString(
+                    if (streak == 1) R.string.widget_profile_cd_streak_one else R.string.widget_profile_cd_streak_many,
+                    nf.format(streak),
+                ) ?: "$streak ${if (streak == 1) "day contribution streak" else "days contribution streak"}"
+                add(ProfileMetric(streak, label, spoken))
             } else if (enabled) {
-                add(ProfileMetric(value, count.label, spokenLabel))
+                val label = localized?.getString(labelRes) ?: count.label
+                val spoken = localized?.getString(spokenRes, formatted(value))
+                    ?: "${value ?: "Unavailable"} $fallbackSpoken"
+                add(ProfileMetric(value, label, spoken))
             }
         }
-        addMetric(ProfileCount.FOLLOWERS, design.profileShowFollowers, data.profile?.followers, "followers")
-        addMetric(ProfileCount.FOLLOWING, design.profileShowFollowing, data.profile?.following, "following")
-        addMetric(ProfileCount.REPOS, design.profileShowRepos, data.profile?.publicRepos, "public repositories")
+        addMetric(ProfileCount.FOLLOWERS, design.profileShowFollowers, data.profile?.followers,
+            R.string.widget_profile_metric_followers, R.string.widget_profile_cd_followers, "followers")
+        addMetric(ProfileCount.FOLLOWING, design.profileShowFollowing, data.profile?.following,
+            R.string.widget_profile_metric_following, R.string.widget_profile_cd_following, "following")
+        addMetric(ProfileCount.REPOS, design.profileShowRepos, data.profile?.publicRepos,
+            R.string.widget_profile_metric_repos, R.string.widget_profile_cd_repos, "public repositories")
     }
 
     fun accessibilityText(design: WidgetDesign, data: UserData, today: LocalDate = LocalDate.now(ZoneOffset.UTC)): String {
@@ -84,23 +115,58 @@ internal object FocusWidgetPainter {
             design.layout == WidgetLayout.PROFILE -> buildList {
                 if (design.profileShowName) data.profile?.displayName?.let { add(it) }
                 if (design.profileShowHandle) add("@$username")
-                profileMetrics(design, data).forEach { add("${it.value ?: "Unavailable"} ${it.spokenLabel}") }
+                profileMetrics(design, data).forEach { add(it.spoken) }
                 addAll(profileLinks(design, data).map { it.label })
             }.joinToString(". ")
             else -> "GitHub contributions for $username: ${data.contributions.calendarYearTotal(today)} this year"
         } + ". " + WidgetRenderer.updatedAgo(data.fetchedAt)
     }
 
+    fun accessibilityText(
+        context: Context,
+        design: WidgetDesign,
+        data: UserData,
+        today: LocalDate = LocalDate.now(ZoneOffset.UTC),
+    ): String {
+        val localized = AppLocale.wrap(context)
+        val locale = AppLocale.activeLocale(localized)
+        val nf = NumberFormat.getIntegerInstance(locale)
+        val username = data.contributions.username
+        val summary = when {
+            design.layout == WidgetLayout.STREAK ->
+                StreakWidgetPainter.snapshot(data, WidgetRenderer.Placeholder.NONE, today).description(localized)
+            design.layout.isWeeklyGoal -> localized.getString(
+                R.string.widget_goal_cd,
+                username,
+                nf.format(activity(data).week),
+                nf.format(design.weeklyGoal),
+            )
+            design.layout == WidgetLayout.PROFILE -> buildList {
+                if (design.profileShowName) data.profile?.displayName?.let { add(it) }
+                if (design.profileShowHandle) add("@$username")
+                profileMetrics(design, data, localized).forEach { add(it.spoken) }
+                addAll(profileLinks(design, data).map { it.label })
+            }.joinToString(". ")
+            else -> localized.getString(
+                R.string.widget_contributions_cd,
+                username,
+                nf.format(data.contributions.calendarYearTotal(today)),
+            )
+        }
+        return "$summary. ${WidgetRenderer.updatedAgo(localized, data.fetchedAt)}"
+    }
+
     fun draw(canvas: Canvas, area: RectF, scale: Float, design: WidgetDesign, colors: ColorSet,
              context: Context, font: NumberFont, data: UserData, avatar: Bitmap?,
              contentWidthDp: Float, contentHeightDp: Float, weeklyGoalPreviewDate: LocalDate? = null) {
+        val localized = AppLocale.wrap(context)
         val state = canvas.save()
         if (design.layout == WidgetLayout.PROFILE) {
             canvas.clipRect(area.left, scale, canvas.width - scale, area.bottom + PROFILE_FOOTER_OFFSET * scale)
         } else {
             canvas.clipRect(area)
         }
-        Card(canvas, area, scale, design, colors, context, font, data, avatar, contentWidthDp, contentHeightDp)
+        Card(canvas, area, scale, design, colors, localized, font, data, avatar, contentWidthDp, contentHeightDp)
             .draw(weeklyGoalPreviewDate)
         canvas.restoreToCount(state)
     }
@@ -110,7 +176,8 @@ internal object FocusWidgetPainter {
                        val data: UserData, val avatar: Bitmap?, val contentWidthDp: Float,
                        val contentHeightDp: Float) {
         fun dp(v: Float) = v * s
-        val nf = NumberFormat.getIntegerInstance()
+        val locale = AppLocale.activeLocale(context)
+        val nf = NumberFormat.getIntegerInstance(locale)
         fun paint(size: Float, color: Int = colors.textPrimary, numeric: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = dp(size)
             this.color = color
@@ -142,45 +209,51 @@ internal object FocusWidgetPainter {
             val total = days.sum()
             val target = d.weeklyGoal.coerceAtLeast(1)
             val progress = (total.toFloat() / target).coerceIn(0f, 1f)
-            val percent = "${(total.toLong() * 100 / target).coerceAtMost(100)}%"
+            val percent = "${nf.format((total.toLong() * 100 / target).coerceAtMost(100))}%"
             val count = nf.format(total)
             val targetLabel = nf.format(target)
             val wide = r.width() >= dp(210f) && r.width() >= r.height() * 1.35f
             val headerCenter = r.top + dp(8.5f)
-            val badge = if (total >= target) "GOAL MET" else percent
+            val badge = if (total >= target) context.getString(R.string.widget_goal_badge_met) else percent
             val badgePaint = paint(9f, colors.textPrimary, numeric = true)
-            val badgeWidth = badgePaint.measureText(badge) + dp(14f)
+            val maxBadgeWidth = r.width() * .48f
+            var badgeWidth = badgePaint.measureText(badge) + dp(14f)
+            if (badgeWidth > maxBadgeWidth && maxBadgeWidth > dp(16f)) {
+                val targetTextW = (maxBadgeWidth - dp(12f)).coerceAtLeast(dp(1f))
+                val measured = badgePaint.measureText(badge).coerceAtLeast(1f)
+                badgePaint.textSize = (badgePaint.textSize * targetTextW / measured).coerceAtLeast(dp(6.5f))
+                badgeWidth = minOf(maxBadgeWidth, badgePaint.measureText(badge) + dp(12f))
+            }
             val badgeLeft = r.right - badgeWidth
             if (badgeLeft > r.left) {
                 chip(RectF(badgeLeft, r.top, r.right, r.top + dp(17f)), 9f, accented = true)
-                c.drawText(badge, badgeLeft + dp(7f), badgePaint.centerBaseline(headerCenter), badgePaint)
+                val shownBadge = WidgetRenderer.ellipsize(badge, badgePaint, (badgeWidth - dp(10f)).coerceAtLeast(0f))
+                val badgeTextX = badgeLeft + (badgeWidth - badgePaint.measureText(shownBadge)) / 2f
+                c.drawText(shownBadge, badgeTextX, badgePaint.centerBaseline(headerCenter), badgePaint)
             }
             val title = paint(10f, colors.textSecondary, numeric = true)
             val header = title.centerBaseline(headerCenter)
-            val titleText = "WEEKLY GOAL"
-            val tracking = dp(1.1f)
-            val trackedWidth = titleText.sumOf { title.measureText(it.toString()).toDouble() }.toFloat() +
-                tracking * (titleText.length - 1)
+            val titleText = context.getString(R.string.widget_goal_header)
+            val useTracking = WidgetStrings.supportsTracking(titleText)
+            title.letterSpacing = if (useTracking) .11f else 0f
             val titleWidth = badgeLeft - r.left - dp(5f)
+            var titleDrawnWidth = 0f
             if (titleWidth > 0f) {
-                if (trackedWidth <= titleWidth) {
-                    var x = r.left
-                    for (character in titleText) {
-                        val glyph = character.toString()
-                        c.drawText(glyph, x, header, title)
-                        x += title.measureText(glyph) + tracking
-                    }
-                } else {
-                    c.drawText(WidgetRenderer.ellipsize(titleText, title, titleWidth), r.left, header, title)
+                if (useTracking && title.measureText(titleText) > titleWidth) {
+                    title.letterSpacing = 0f
                 }
+                val shownTitle = WidgetRenderer.ellipsize(titleText, title, titleWidth)
+                c.drawText(shownTitle, r.left, header, title)
+                titleDrawnWidth = title.measureText(shownTitle)
             }
-            val format = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-            val sunday = monday.plusDays(6)
-            val end = if (monday.month == sunday.month) nf.format(sunday.dayOfMonth) else format.format(sunday)
-            val dateLabel = if (weeklyGoalPreviewDate != null) "Example week" else "${format.format(monday)}–$end"
+            val dateLabel = if (weeklyGoalPreviewDate != null) {
+                context.getString(R.string.widget_goal_example_week)
+            } else {
+                WidgetStrings.formatWeekRange(monday, locale)
+            }
             val datePaint = paint(10f, colors.textSecondary)
             val dateLeft = badgeLeft - dp(9f) - datePaint.measureText(dateLabel)
-            if (r.width() >= dp(210f) && dateLeft >= r.left + trackedWidth + dp(8f)) {
+            if (r.width() >= dp(210f) && dateLeft >= r.left + titleDrawnWidth + dp(8f)) {
                 c.drawText(dateLabel, dateLeft, datePaint.centerBaseline(headerCenter), datePaint)
             }
             if (r.height() < dp(62f)) {
@@ -204,16 +277,24 @@ internal object FocusWidgetPainter {
                 WidgetLayout.WEEKLY_GOAL_METER -> goalMeter(body, count, targetLabel, progress, wide)
                 WidgetLayout.WEEKLY_GOAL_WEEK -> goalWeek(visual, days, target)
                 WidgetLayout.WEEKLY_GOAL_ASCENT -> goalAscent(visual, progress)
-                else -> goalArc(visual, progress, if (wide) percent else count,
-                    if (wide) "of goal" else "of $targetLabel")
+                else -> goalArc(
+                    visual, progress, if (wide) percent else count,
+                    if (wide) context.getString(R.string.widget_goal_of_goal)
+                    else context.getString(R.string.widget_goal_of_target, targetLabel),
+                )
             }
             val footerBaseline = paint(10f).centerBaseline(r.bottom - dp(7f))
             val remaining = 6 - dayIndex
-            val status = if (total >= target) "Goal met" else "${nf.format(target - total)} to go"
+            val status = if (total >= target) context.getString(R.string.widget_goal_met)
+                else context.getString(R.string.widget_goal_to_go, nf.format(target - total))
             line(status, r.left, footerBaseline, if (r.width() >= dp(106f)) r.width() * .56f else r.width(), 10f,
                 if (total >= target) colors.textPrimary else colors.textSecondary)
             if (r.width() >= dp(106f)) {
-                val caption = when (remaining) { 0 -> "Ends today"; 1 -> "1 day left"; else -> "$remaining days left" }
+                val caption = when (remaining) {
+                    0 -> context.getString(R.string.widget_goal_ends_today)
+                    1 -> context.getString(R.string.widget_goal_day_left_one)
+                    else -> context.getString(R.string.widget_goal_days_left_many, nf.format(remaining))
+                }
                 goalEnd(caption, r.right, footerBaseline, colors.textSecondary, r.width() * .44f)
             }
         }
@@ -248,7 +329,7 @@ internal object FocusWidgetPainter {
             val left = area.centerX() - (countWidth + gap + targetPaint.measureText(suffix)) / 2
             c.drawText(count, left, baseline, valuePaint)
             c.drawText(suffix, left + countWidth + gap, baseline, targetPaint)
-            if (captionHeight > 0f) line("Contributions", area.left,
+            if (captionHeight > 0f) line(context.getString(R.string.widget_goal_contributions), area.left,
                 baseline + descent + dp(2f) - caption.ascent(), area.width(), 10f, colors.textSecondary, center = true)
         }
 
@@ -348,7 +429,7 @@ internal object FocusWidgetPainter {
                 }
             }
             if (caption) {
-                line("0", area.left, area.bottom - axisPaint.descent(), area.width() / 4, 10f, colors.textSecondary)
+                line(nf.format(0), area.left, area.bottom - axisPaint.descent(), area.width() / 4, 10f, colors.textSecondary)
                 goalEnd(target, area.right, area.bottom - axisPaint.descent(), colors.textSecondary, area.width() * .5f)
             }
         }
@@ -397,8 +478,10 @@ internal object FocusWidgetPainter {
                     c.drawRoundRect(center - half, barTop, center + half, barBottom, radius, radius, p)
                     p.style = Paint.Style.FILL
                 }
-                val day = DayOfWeek.of(index + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
-                val label = if (column >= dp(22f)) day else day.take(2)
+                val dayOfWeek = DayOfWeek.of(index + 1)
+                val shortDay = dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+                val narrowDay = dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+                val label = if (column >= dp(22f) && axisPaint.measureText(shortDay) <= column) shortDay else narrowDay
                 if (showDays) line(label, x, area.bottom - axisPaint.descent(), column, captionSize, textColor, center = true)
             }
             val guide = barBottom - barHeight * dailyTarget / peak
@@ -475,11 +558,11 @@ internal object FocusWidgetPainter {
         fun profile() {
             val name = data.profile?.displayName ?: data.contributions.username
             val login = "@${data.contributions.username}"
-            val dock = profileDock(contentWidthDp, contentHeightDp, d, data)
+            val dock = profileDock(contentWidthDp, contentHeightDp, d, data, context)
             val footerTop = if (dock.isEmpty()) r.bottom else r.bottom - dp(PROFILE_LINK_SIZE - PROFILE_FOOTER_OFFSET)
             val wide = contentWidthDp >= 220f && contentHeightDp >= 125f
             val tall = r.height() > r.width() * 1.1f && r.height() >= dp(210f)
-            val metrics = profileMetrics(d, data)
+            val metrics = profileMetrics(d, data, context)
 
             fun profileText(text: String, x: Float, y: Float, width: Float, size: Float,
                             typeface: Typeface, color: Int = colors.textSecondary, minSize: Float = size) {
@@ -516,10 +599,10 @@ internal object FocusWidgetPainter {
                     val right = left + column - if (i == metrics.lastIndex) 0f else gap
                     val textWidth = right - left - 2 * padding
                     chip(RectF(left, top, right, top + dp(34f)), 7f)
-                    profileText(value?.let(::compactCount) ?: "—", left + padding, top + dp(17f),
+                    profileText(value?.let { compactCount(it, locale) } ?: "—", left + padding, top + dp(17f),
                         textWidth, size.coerceAtMost(18f), countFace, colors.textPrimary, minSize = 10f)
                     profileText(label, left + padding, top + dp(29f), textWidth,
-                        if (column >= dp(55f)) 10f else 9f, Typeface.DEFAULT)
+                        if (column >= dp(55f)) 10f else 9f, Typeface.DEFAULT, minSize = 8f)
                 }
             }
 
@@ -574,13 +657,13 @@ internal object FocusWidgetPainter {
                         val top = y + rowHeight * i
                         val baseline = top + rowHeight / 2f + dp(3f)
                         val split = r.width() * .55f
-                        val count = value?.let(::compactCount) ?: "—"
+                        val count = value?.let { compactCount(it, locale) } ?: "—"
                         val countPaint = paint(18f, colors.textPrimary).apply { typeface = countFace }
                         val padding = dp(8f)
                         val countWidth = r.width() - split - padding
                         val shown = WidgetRenderer.ellipsize(count, countPaint, countWidth)
                         chip(RectF(r.left, top, r.right, top + rowHeight - dp(4f)), 7f)
-                        profileText(label, r.left + padding, baseline, split - padding - dp(4f), 11f, Typeface.DEFAULT)
+                        profileText(label, r.left + padding, baseline, split - padding - dp(4f), 11f, Typeface.DEFAULT, minSize = 9f)
                         c.drawText(shown, r.right - padding - countPaint.measureText(shown), baseline, countPaint)
                     }
                 }
@@ -660,7 +743,7 @@ internal object FocusWidgetPainter {
             } else {
                 p.color = colors.levels[2]
                 c.drawRoundRect(rect, radius, radius, p)
-                line(data.contributions.username.take(1).uppercase(), x, y + size * .65f, size, size / s * .42f, center = true)
+                line(data.contributions.username.take(1).uppercase(locale), x, y + size * .65f, size, size / s * .42f, center = true)
             }
         }
     }

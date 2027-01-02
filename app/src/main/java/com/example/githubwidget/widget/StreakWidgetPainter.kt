@@ -1,6 +1,10 @@
 package com.example.githubwidget.widget
 
+import android.content.Context
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.data.UserData
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -24,6 +28,36 @@ internal object StreakWidgetPainter {
         fun description(): String {
             val days = count?.let { "${if (lowerBound) "At least " else ""}$it ${if (it == 1) "day" else "days"}." }
             return listOfNotNull("GitHub streak.", days, state.description + ".").joinToString(" ")
+        }
+
+        fun description(context: Context): String {
+            val localized = AppLocale.wrap(context)
+            val locale = AppLocale.activeLocale(localized)
+            val nf = NumberFormat.getIntegerInstance(locale)
+            val days = count?.let {
+                when {
+                    lowerBound && it == 1 -> localized.getString(R.string.widget_streak_cd_at_least_one)
+                    lowerBound -> localized.getString(R.string.widget_streak_cd_at_least_many, nf.format(it))
+                    it == 1 -> localized.getString(R.string.widget_streak_cd_days_one)
+                    else -> localized.getString(R.string.widget_streak_cd_days_many, nf.format(it))
+                }
+            }
+            val stateDesc = localized.getString(
+                when (state) {
+                    State.ACTIVE -> R.string.widget_streak_state_active_desc
+                    State.PENDING -> R.string.widget_streak_state_pending_desc
+                    State.BROKEN -> R.string.widget_streak_state_broken_desc
+                    State.ZERO -> R.string.widget_streak_state_zero_desc
+                    State.CHECKING -> R.string.widget_streak_state_checking_desc
+                    State.FAILED -> R.string.widget_streak_state_failed_desc
+                    State.SETUP -> R.string.widget_streak_state_setup_desc
+                },
+            )
+            return listOfNotNull(
+                localized.getString(R.string.widget_streak_cd_title),
+                days,
+                stateDesc,
+            ).joinToString(" ")
         }
     }
 

@@ -1,6 +1,7 @@
 package com.example.githubwidget.ui.settings
 
 import android.Manifest
+import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -72,12 +73,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLanguage
 import com.example.githubwidget.data.AppUpdate
 import com.example.githubwidget.data.AppUpdateInfo
 import com.example.githubwidget.data.RefreshState
@@ -115,6 +120,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
     val avatar by Repository.avatar.collectAsState()
     val refreshHours by Repository.refreshHours.collectAsState()
     val refreshState by Repository.refreshState.collectAsState()
+    val selectedLanguage by Repository.language.collectAsState()
 
     var showHelp by rememberSaveable { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +136,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
         } else {
             StreakReminderWorker.setEnabled(context, false)
             streakReminderEnabled = false
-            Toast.makeText(context, "Allow notifications to enable Streak Rescue.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.settings_notifications_permission), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -154,39 +160,74 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
     ) {
         item {
             ScreenHeader(
-                title = "Settings",
-                subtitle = "Manage your home-screen widgets and the GitHub activity they show.",
+                title = stringResource(R.string.settings_title),
+                subtitle = stringResource(R.string.settings_subtitle),
             )
+        }
+
+        // -------------------------------------------------- language
+        item {
+            SettingsGroup(stringResource(R.string.settings_language_title)) {
+                Text(
+                    stringResource(R.string.settings_language_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppTheme.colors.textSecondary,
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        val label = if (lang == AppLanguage.SYSTEM) {
+                            stringResource(R.string.language_system)
+                        } else {
+                            lang.nativeName
+                        }
+                        FilterChip(
+                            selected = selectedLanguage == lang.tag,
+                            onClick = {
+                                if (selectedLanguage != lang.tag) {
+                                    Repository.setLanguage(lang.tag)
+                                    (context as? Activity)?.recreate()
+                                }
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
         }
 
         // -------------------------------------------------- widget
         item {
-            SettingsGroup("Widget management") {
+            SettingsGroup(stringResource(R.string.settings_group_widget)) {
                 NavRow(
-                    title = "Add to home screen",
+                    title = stringResource(R.string.settings_add_home),
                     icon = Icons.Rounded.Add,
                     flatIcon = true,
                     onClick = { if (!WidgetPinning.request(context)) showHelp = true },
                 )
                 Hairline()
                 NavRow(
-                    title = "Set as live wallpaper",
-                    subtitle = "OLED twinkling contribution heatmap",
+                    title = stringResource(R.string.settings_live_wallpaper),
+                    subtitle = stringResource(R.string.settings_live_wallpaper_sub),
                     icon = AppIcons.Graph,
                     flatIcon = true,
                     onClick = { openLiveWallpaperPicker(context) },
                 )
                 Hairline()
                 NavRow(
-                    title = "How to add the widget",
+                    title = stringResource(R.string.settings_how_to_add),
                     icon = Icons.Rounded.Info,
                     flatIcon = true,
                     onClick = { showHelp = true },
                 )
                 Hairline()
                 NavRow(
-                    title = "Reset appearance",
-                    subtitle = "Restore default colors and layout",
+                    title = stringResource(R.string.settings_reset_appearance),
+                    subtitle = stringResource(R.string.settings_reset_appearance_sub),
                     icon = Icons.Rounded.Edit,
                     flatIcon = true,
                     onClick = { confirmReset = true },
@@ -196,9 +237,9 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
         // -------------------------------------------------- updates
         item {
-            SettingsGroup("Widget refresh") {
+            SettingsGroup(stringResource(R.string.settings_group_refresh)) {
                 Text(
-                    "Automatic refresh interval",
+                    stringResource(R.string.settings_refresh_interval),
                     style = MaterialTheme.typography.titleSmall,
                     color = AppTheme.colors.textPrimary,
                 )
@@ -211,14 +252,19 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                         FilterChip(
                             selected = refreshHours == hours,
                             onClick = { Repository.setRefreshHours(hours) },
-                            label = { Text(if (hours == 1) "1 hour" else "$hours hours") },
+                            label = {
+                                Text(
+                                    if (hours == 1) stringResource(R.string.settings_hour_one)
+                                    else stringResource(R.string.settings_hour_many, hours),
+                                )
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Widgets update automatically. Use Refresh now to check for new activity.",
+                    stringResource(R.string.settings_refresh_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -227,13 +273,13 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 val loading = refreshState is RefreshState.Loading
                 val failed = refreshState as? RefreshState.Failed
                 NavRow(
-                    title = "Refresh now",
+                    title = stringResource(R.string.settings_refresh_now),
                     icon = Icons.Rounded.Refresh,
                     flatIcon = true,
                     subtitle = when {
-                        loading -> "Updating…"
+                        loading -> stringResource(R.string.settings_updating)
                         failed != null -> failed.message
-                        else -> lastUpdated(data?.fetchedAt, now)
+                        else -> lastUpdated(context, data?.fetchedAt, now)
                     },
                     onClick = { if (!loading) Repository.refreshAsync(includeReviewWidgets = true) },
                     trailing = if (loading) {
@@ -257,12 +303,12 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Streak Rescue reminder",
+                            stringResource(R.string.settings_streak_reminder),
                             style = MaterialTheme.typography.titleSmall,
                             color = AppTheme.colors.textPrimary,
                         )
                         Text(
-                            "9 PM nudge only if your streak is active and you have 0 commits today",
+                            stringResource(R.string.settings_streak_reminder_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = AppTheme.colors.textSecondary,
                         )
@@ -290,7 +336,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
         // -------------------------------------------------- account
         item {
-            SettingsGroup("GitHub profile") {
+            SettingsGroup(stringResource(R.string.settings_group_profile)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -313,7 +359,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 if (savedAccounts.size > 1) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Switch account",
+                        stringResource(R.string.settings_switch_account),
                         style = MaterialTheme.typography.titleSmall,
                         color = AppTheme.colors.textPrimary,
                     )
@@ -337,7 +383,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                                             result.onFailure {
                                                 Toast.makeText(
                                                     context,
-                                                    "Could not switch to @$account",
+                                                    context.getString(R.string.settings_switch_failed, account),
                                                     Toast.LENGTH_SHORT,
                                                 ).show()
                                             }
@@ -345,7 +391,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                                     }
                                 },
                                 label = {
-                                    Text(if (isSwitching) "Switching…" else "@$account")
+                                    Text(if (isSwitching) stringResource(R.string.settings_switching) else "@$account")
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             )
@@ -353,18 +399,18 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                SecondaryButton("Add or change GitHub account", onChangeAccount, Modifier.fillMaxWidth())
+                SecondaryButton(stringResource(R.string.settings_add_or_change_account), onChangeAccount, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Hairline()
                 NavRow(
-                    title = "Open profile on GitHub",
+                    title = stringResource(R.string.settings_open_profile_github),
                     icon = Icons.Rounded.AccountCircle,
                     flatIcon = true,
                     onClick = { openUrl(context, "https://github.com/$login") },
                 )
                 Hairline()
                 NavRow(
-                    title = "Remove GitHub profile",
+                    title = stringResource(R.string.settings_remove_profile),
                     icon = Icons.AutoMirrored.Rounded.ExitToApp,
                     iconTint = AppTheme.colors.danger,
                     titleColor = AppTheme.colors.danger,
@@ -377,17 +423,17 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
         // -------------------------------------------------- help
         item {
-            SettingsGroup("Help") {
-                FAQS.forEachIndexed { i, (q, a) ->
+            SettingsGroup(stringResource(R.string.settings_group_help)) {
+                FAQS.forEachIndexed { i, (qRes, aRes) ->
                     if (i > 0) Hairline()
-                    FaqItem(q, a)
+                    FaqItem(stringResource(qRes), stringResource(aRes))
                 }
             }
         }
 
         // -------------------------------------------------- about
         item {
-            SettingsGroup("App info") {
+            SettingsGroup(stringResource(R.string.settings_group_about)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -396,13 +442,13 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "GH Widgets",
+                            stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleMedium,
                             color = AppTheme.colors.textPrimary,
                         )
                         if (version != null) {
                             Text(
-                                "Version $version",
+                                stringResource(R.string.settings_version, version),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AppTheme.colors.textSecondary,
                             )
@@ -410,8 +456,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                     }
                 }
                 Text(
-                    "Data comes from GitHub's public contribution graph. No sign-in, no password, " +
-                        "nothing leaves your phone except your username.",
+                    stringResource(R.string.settings_privacy_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppTheme.colors.textSecondary,
                 )
@@ -420,8 +465,8 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 UpdateCheckRow(version)
                 Hairline()
                 NavRow(
-                    title = "Project on GitHub",
-                    subtitle = "Source code and feedback",
+                    title = stringResource(R.string.settings_project_github),
+                    subtitle = stringResource(R.string.settings_project_github_sub),
                     icon = Icons.Rounded.Favorite,
                     flatIcon = true,
                     onClick = { openUrl(context, PROJECT_URL) },
@@ -429,7 +474,7 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
                 Hairline()
                 NavRow(
                     title = "@mrduhlol",
-                    subtitle = "Developer on GitHub",
+                    subtitle = stringResource(R.string.settings_developer_github_sub),
                     icon = Icons.Rounded.AccountCircle,
                     flatIcon = true,
                     onClick = { openUrl(context, "https://github.com/mrduhlol") },
@@ -444,9 +489,9 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
     if (confirmReset) {
         ConfirmDialog(
-            title = "Reset widget appearance?",
-            body = "This restores the default colors, layout and other style choices for your widget.",
-            confirm = "Reset",
+            title = stringResource(R.string.settings_reset_dialog_title),
+            body = stringResource(R.string.settings_reset_dialog_body),
+            confirm = stringResource(R.string.action_reset),
             onConfirm = {
                 confirmReset = false
                 Repository.resetDesign()
@@ -457,15 +502,15 @@ fun SettingsScreen(onChangeAccount: () -> Unit) {
 
     if (confirmSignOut) {
         ConfirmDialog(
-            title = "Remove GitHub profile?",
-            body = "Your widget will be empty until you enter a GitHub username again. Your widget appearance is kept.",
-            confirm = "Remove profile",
+            title = stringResource(R.string.settings_remove_dialog_title),
+            body = stringResource(R.string.settings_remove_dialog_body),
+            confirm = stringResource(R.string.settings_remove_dialog_confirm),
             danger = true,
             onConfirm = {
                 confirmSignOut = false
                 scope.launch {
                     if (!withContext(Dispatchers.IO) { Repository.signOut() }) {
-                        Toast.makeText(context, "Couldn't remove the profile. Try again.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, context.getString(R.string.settings_remove_failed), Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -487,10 +532,10 @@ private fun UpdateCheckRow(currentVersion: String?) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
 
     NavRow(
-        title = "Check for updates",
+        title = stringResource(R.string.settings_check_updates),
         subtitle = when {
-            checking -> "Checking…"
-            available != null -> "Version ${available!!.latestVersion} available"
+            checking -> stringResource(R.string.settings_checking)
+            available != null -> stringResource(R.string.settings_version_available, available!!.latestVersion)
             status != null -> status
             else -> null
         },
@@ -511,12 +556,12 @@ private fun UpdateCheckRow(currentVersion: String?) {
                             showDialog = true
                         } else {
                             available = null
-                            status = "You're up to date"
+                            status = context.getString(R.string.settings_up_to_date)
                         }
                     }
                     .onFailure {
                         checking = false
-                        status = "Couldn't check — try again later"
+                        status = context.getString(R.string.settings_check_failed)
                     }
             }
         },
@@ -571,16 +616,11 @@ private fun SettingsGroup(
 
 // ------------------------------------------------------------------ help
 
-private val FAQS = listOf(
-    "Why don't I see private contributions?" to
-        "GitHub only shares them if you allow it. On GitHub, open your profile settings and turn on " +
-        "“Include private contributions on my profile”. They'll show up here after the next update.",
-    "How often does it update?" to
-        "On its own every few hours (you can pick how often above). Opening this app always gets the latest right away.",
-    "The widget looks empty or old" to
-        "Open this app once to refresh it, and check that your phone is connected to the internet.",
-    "Can I make it bigger?" to
-        "Yes. Touch and hold the widget on your home screen, then drag its edges. A wider widget shows more weeks.",
+private val FAQS: List<Pair<Int, Int>> = listOf(
+    R.string.faq_private_q to R.string.faq_private_a,
+    R.string.faq_frequency_q to R.string.faq_frequency_a,
+    R.string.faq_empty_q to R.string.faq_empty_a,
+    R.string.faq_resize_q to R.string.faq_resize_a,
 )
 
 @Composable
@@ -591,14 +631,16 @@ private fun FaqItem(question: String, answer: String) {
         animationSpec = ExpressiveMotion.defaultSpatial(),
         label = "faqChevron",
     )
+    val stateDesc = stringResource(if (open) R.string.settings_faq_expanded else R.string.settings_faq_collapsed)
+    val clickLabel = stringResource(if (open) R.string.settings_faq_hide else R.string.settings_faq_show)
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
                 .clip(MaterialTheme.shapes.medium)
-                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-                .clickable(role = Role.Button, onClickLabel = if (open) "Hide answer" else "Show answer") { open = !open }
+                .semantics { stateDescription = stateDesc }
+                .clickable(role = Role.Button, onClickLabel = clickLabel) { open = !open }
                 .padding(horizontal = 4.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -666,7 +708,7 @@ private fun ConfirmDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
+                Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge, color = AppTheme.colors.textSecondary)
             }
         },
     )
@@ -674,12 +716,12 @@ private fun ConfirmDialog(
 
 // ------------------------------------------------------------------ helpers
 
-private fun lastUpdated(fetchedAt: Long?, now: Long): String {
-    if (fetchedAt == null || fetchedAt <= 0L) return "Not updated yet"
+private fun lastUpdated(context: Context, fetchedAt: Long?, now: Long): String {
+    if (fetchedAt == null || fetchedAt <= 0L) return context.getString(R.string.settings_not_updated_yet)
     val age = now - fetchedAt
-    if (age < DateUtils.MINUTE_IN_MILLIS) return "Updated just now"
+    if (age < DateUtils.MINUTE_IN_MILLIS) return context.getString(R.string.settings_updated_just_now)
     val rel = DateUtils.getRelativeTimeSpanString(fetchedAt, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
-    return "Updated $rel"
+    return context.getString(R.string.settings_updated_relative, rel)
 }
 
 private fun appVersion(context: Context): String? = runCatching {
@@ -711,7 +753,7 @@ private fun openLiveWallpaperPicker(context: Context) {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "Live wallpapers are not supported on this device.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.settings_live_wallpaper_unsupported), Toast.LENGTH_SHORT).show()
         }
     }
 }

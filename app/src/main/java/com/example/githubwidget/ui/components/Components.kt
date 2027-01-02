@@ -646,10 +646,12 @@ fun WidgetPreview(
     onRefresh: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val language by Repository.language.collectAsState()
     val font by Repository.numberFont.collectAsState()
     var replayStarted by remember { mutableStateOf<Long?>(null) }
     val bitmap by produceState<ImageBitmap?>(
-        null, design, data, avatar, widthDp, heightDp, dark, font, inbox, weeklyGoalPreviewDate, replayStarted,
+        null, design, data, avatar, widthDp, heightDp, dark, font, inbox, weeklyGoalPreviewDate, replayStarted, language, configuration.locales,
     ) {
         suspend fun render(elapsed: Long?) = withContext(Dispatchers.Default) {
             WidgetRenderer.render(

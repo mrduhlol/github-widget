@@ -1,5 +1,6 @@
 package com.example.githubwidget.widget
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -10,6 +11,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
+import com.example.githubwidget.R
+import com.example.githubwidget.data.AppLocale
 import com.example.githubwidget.data.ReviewInboxState
 import com.example.githubwidget.data.ReviewRequest
 import com.example.githubwidget.data.ReviewResults
@@ -18,6 +21,7 @@ import com.example.githubwidget.design.WidgetDesign
 import com.example.githubwidget.design.WidgetLayout
 import com.example.githubwidget.design.WidgetStyleRenderer
 import com.example.githubwidget.design.WidgetStyleTokens
+import java.text.NumberFormat
 import java.time.Instant
 
 internal object ReviewCardPainter {
@@ -40,11 +44,26 @@ internal object ReviewCardPainter {
         ReviewInboxState("octocat", ReviewResults(requests.size, requests, now.toEpochMilli()))
     }
 
+    fun example(context: Context): ReviewInboxState {
+        val localized = AppLocale.wrap(context)
+        val now = Instant.now()
+        val requests = listOf(
+            ReviewRequest(localized.getString(R.string.widget_review_example_1), "octocat/github-widget", "128",
+                "https://github.com/octocat/github-widget/pull/128", author = "Maya", openedAt = now.minusSeconds(86_400)),
+            ReviewRequest(localized.getString(R.string.widget_review_example_2), "octocat/dashboard", "76",
+                "https://github.com/octocat/dashboard/pull/76", author = "Dev", openedAt = now.minusSeconds(18_000)),
+            ReviewRequest(localized.getString(R.string.widget_review_example_3), "octocat/docs", "42",
+                "https://github.com/octocat/docs/pull/42", author = "Sara", openedAt = now.minusSeconds(7_200)),
+        )
+        return ReviewInboxState("octocat", ReviewResults(requests.size, requests, now.toEpochMilli()))
+    }
+
     fun draw(
         canvas: Canvas,
         scale: Float,
         width: Float,
         height: Float,
+        context: Context,
         design: WidgetDesign,
         inbox: ReviewInboxState?,
         isDark: Boolean = true,
@@ -53,10 +72,11 @@ internal object ReviewCardPainter {
         layer: WidgetRenderer.RenderLayer = WidgetRenderer.RenderLayer.ALL,
     ) {
         if (width < 1f || height < 1f || scale <= 0f) return
+        val localized = AppLocale.wrap(context)
         val save = canvas.save()
         canvas.scale(scale, scale)
         try {
-            Card(canvas, scale, width, height, design, inbox, isDark, styleRenderer, styleTokens, layer).draw()
+            Card(canvas, scale, width, height, localized, design, inbox, isDark, styleRenderer, styleTokens, layer).draw()
         } finally {
             canvas.restoreToCount(save)
         }
@@ -67,6 +87,7 @@ internal object ReviewCardPainter {
         val scale: Float,
         val width: Float,
         val height: Float,
+        val context: Context,
         val design: WidgetDesign,
         val inbox: ReviewInboxState?,
         val isDark: Boolean,
@@ -74,6 +95,8 @@ internal object ReviewCardPainter {
         val styleTokens: WidgetStyleTokens?,
         val layer: WidgetRenderer.RenderLayer,
     ) {
+        val locale = AppLocale.activeLocale(context)
+        val numbers: NumberFormat = NumberFormat.getIntegerInstance(locale)
         val palette = design.reviewColor
         val next = design.layout == WidgetLayout.REVIEW_NEXT
         val base = ColorUtils.setAlphaComponent(styleTokens?.cardColor ?: if (isDark) palette.surface else palette.paper, 255)
@@ -110,14 +133,16 @@ internal object ReviewCardPainter {
             }
             val requests = orderedRequests(inbox)
             if (requests.isEmpty()) {
-                line(design.layout.label, pad, pad + 8f, interior, 13f, bold = true)
-                val status = when {
-                    inbox == null || inbox.username.isBlank() -> "Connect a GitHub profile"
-                    inbox.failed && inbox.results == null -> "Couldn’t check GitHub"
-                    inbox.results == null -> "Checking GitHub…"
-                    inbox.results.total == 0 -> "No public review requests"
-                    else -> "Open GitHub to see requests"
-                }
+                line(WidgetStrings.layoutLabel(context, design.layout), pad, pad + 8f, interior, 13f, bold = true)
+                val status = context.getString(
+                    when {
+                        inbox == null || inbox.username.isBlank() -> R.string.widget_connect_profile
+                        inbox.failed && inbox.results == null -> R.string.widget_review_check_failed
+                        inbox.results == null -> R.string.widget_review_checking
+                        inbox.results.total == 0 -> R.string.widget_pr_inbox_empty
+                        else -> R.string.widget_review_open_github
+                    },
+                )
                 line(status, pad, minOf(height - pad - 10f, maxOf(height * .64f, pad + 30f)), interior, 17f)
             } else if (next) {
                 drawNext(requests.first(), inbox?.results?.total ?: requests.size)
@@ -127,7 +152,7 @@ internal object ReviewCardPainter {
         }
 
         private fun drawNext(request: ReviewRequest, total: Int) {
-            header("PUBLIC · UP NEXT", total, true)
+            header(context.getString(R.string.widget_review_next_header), total, true)
             val footer = height - pad - 9f
             val hasFooter = footer - pad >= 53f
             val author = request.author?.takeIf { it.isNotBlank() && height >= 116f && interior >= 30f }
@@ -174,7 +199,9 @@ internal object ReviewCardPainter {
         }
 
         private fun header(label: String, total: Int, branch: Boolean, y: Float = pad + 8f) {
-            val badge = pill(if (branch) "$total OPEN" else "$total", right, y, interior * .4f, base)
+            val totalStr = numbers.format(total)
+            val badgeLabel = if (branch) context.getString(R.string.widget_review_open_badge, totalStr) else totalStr
+            val badge = pill(badgeLabel, right, y, interior * .4f, base)
             var x = pad
             if (branch && interior > 100f) {
                 paint.color = readable(accent, base)
@@ -190,27 +217,30 @@ internal object ReviewCardPainter {
                 canvas.drawCircle(x + 2f, y + 4f, 2f, paint)
                 x += 17f
             }
-            paint.typeface = Typeface.MONOSPACE
-            val tracking = .8f
-            paint.textSize = 10f
             val available = right - badge - (if (badge > 0f) 4f else 0f) - x
-            val trackingWidth = tracking * (label.length - 1)
+            if (available <= 0f) return
+            val useTracking = WidgetStrings.supportsTracking(label)
+            paint.typeface = Typeface.MONOSPACE
+            paint.textSize = 10f
+            paint.letterSpacing = if (useTracking) .08f else 0f
             val measured = paint.measureText(label)
-            val size = minOf(10f, 10f * (available - trackingWidth) / measured).coerceAtLeast(5f)
+            if (measured > available && useTracking) {
+                paint.letterSpacing = 0f
+            }
+            val adjustedMeasured = paint.measureText(label).coerceAtLeast(1f)
+            val size = minOf(10f, 10f * available / adjustedMeasured).coerceAtLeast(6f)
             paint.textSize = size
             paint.color = quiet
-            if (paint.measureText(label) + trackingWidth > available) {
-                line(label, x, y, available, size, quiet, mono = true)
-                return
+            val drawnText = if (paint.measureText(label) > available) {
+                TextUtils.ellipsize(singleLine(label), paint, available, TextUtils.TruncateAt.END).toString()
+            } else {
+                label
             }
-            val baseline = centeredBaseline(y)
-            for ((index, letter) in label.withIndex()) {
-                val glyph = letter.toString()
-                canvas.drawText(glyph, x, baseline, paint)
-                x += paint.measureText(glyph) + if (index < label.lastIndex) tracking else 0f
-            }
+            canvas.drawText(drawnText, x, centeredBaseline(y), paint)
+            val labelEnd = x + paint.measureText(drawnText)
+            paint.letterSpacing = 0f
             if (!branch && inbox?.failed == true) {
-                line("Last check", x + 5f, y, right - badge - x - 10f, 9f, quiet)
+                line(context.getString(R.string.widget_review_last_check), labelEnd + 5f, y, right - badge - labelEnd - 10f, 9f, quiet)
             }
         }
 
@@ -227,7 +257,7 @@ internal object ReviewCardPainter {
                 remaining -= pixels
                 edges[index + 1] = consumed / scale
             }
-            header("PUBLIC PR QUEUE", inbox?.results?.total ?: requests.size, false, edges[1] / 2f)
+            header(context.getString(R.string.widget_review_queue_header), inbox?.results?.total ?: requests.size, false, edges[1] / 2f)
             requests.forEachIndexed { index, request ->
                 val top = edges[index + 1]
                 val bottom = edges[index + 2]
@@ -307,7 +337,7 @@ internal object ReviewCardPainter {
             canvas.drawCircle(x, y, radius, paint)
             val name = singleLine(author).trim()
             val initials = name.substring(0, name.offsetByCodePoints(0, minOf(2, name.codePointCount(0, name.length))))
-                .uppercase(java.util.Locale.ROOT)
+                .uppercase(locale)
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.textSize = 9f
             paint.color = foreground
@@ -323,9 +353,9 @@ internal object ReviewCardPainter {
             val opened = request.openedAt ?: return null
             val minutes = ((now.epochSecond - opened.epochSecond) / 60).coerceAtLeast(1)
             return when {
-                minutes >= 1_440 -> "${minutes / 1_440}d"
-                minutes >= 60 -> "${minutes / 60}h"
-                else -> "${minutes}m"
+                minutes >= 1_440 -> context.getString(R.string.widget_age_days, numbers.format(minutes / 1_440))
+                minutes >= 60 -> context.getString(R.string.widget_age_hours, numbers.format(minutes / 60))
+                else -> context.getString(R.string.widget_age_minutes, numbers.format(minutes))
             }
         }
 
